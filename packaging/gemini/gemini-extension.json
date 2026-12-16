@@ -1,0 +1,14 @@
+{
+  "name": "sovereign",
+  "version": "VERSION",
+  "description": "Notice when using AI shifts from support to dependency. Logs a label (never the text) for each request and shows occasional gentle nudges. Everything stays on your computer.",
+  "mcpServers": {
+    "sovereign": {
+      "command": "node",
+      "args": ["${extensionPath}${/}servers${/}sovereign-mcp.js"],
+      "cwd": "${extensionPath}",
+      "env": { "SOVEREIGN_SOURCE": "gemini" }
+    }
+  },
+  "contextFileName": "GEMINI.md"
+}

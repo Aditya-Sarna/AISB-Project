@@ -2,7 +2,12 @@
   "mcpServers": {
     "sovereign": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/servers/sovereign-mcp.js"]
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/servers/sovereign-mcp.js"
+      ],
+      "env": {
+        "SOVEREIGN_SOURCE": "claude"
+      }
     }
   }
 }

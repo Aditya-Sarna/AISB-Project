@@ -34,6 +34,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  console.log("pause+log:",await call("sovereign_settings",{paused:true}).then(()=>call("sovereign_log",{category:"lookup"})));
  console.log("unknown method:",(await rpc("resources/list",{})).error);
  console.log("delete:",await call("sovereign_settings",{delete_all_data:true}), (await call("sovereign_usage",{})).requests);
- console.log("stored file has no text field:", !/"text"/.test(fs.readFileSync(dir+"/state.json","utf8")));
+ const stored=[dir+"/state.json",...(fs.existsSync(dir+"/events")?fs.readdirSync(dir+"/events").map(f=>dir+"/events/"+f):[])].map(f=>fs.readFileSync(f,"utf8")).join("");
+ console.log("stored files have no text field:", !/"text"/.test(stored));
  p.stdin.end();
 })();

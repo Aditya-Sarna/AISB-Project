@@ -1,0 +1,18 @@
+{
+  "name": "sovereign",
+  "version": "VERSION",
+  "description": "Notice when using AI shifts from support to dependency. Logs a label (never the text) for each request, shows occasional gentle nudges in the areas you choose, and tracks time in AI apps on macOS. Everything stays on your computer.",
+  "author": { "name": "Aditya Sarna" },
+  "keywords": ["wellbeing", "ai-habits", "privacy", "cognitive-sovereignty"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Sovereign",
+    "shortDescription": "Notice when AI use shifts from support to dependency",
+    "longDescription": "Sovereign labels each request (looking things up, learning, AI does the work, AI makes the decision, emotional support), never storing your message text. In the areas you choose it occasionally suggests trying first. Data is shared with Sovereign in Claude and Gemini CLI on the same computer, so the weekly review covers all of them.",
+    "developerName": "Aditya Sarna",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "defaultPrompt": ["How's my AI use this week?"]
+  }
+}

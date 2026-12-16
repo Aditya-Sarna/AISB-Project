@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "BeforeAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "sovereign-reminder",
+            "command": "node \"${extensionPath}${/}hooks${/}prompt-reminder.js\"",
+            "timeout": 5000
+          }
+        ]
+      }
+    ]
+  }
+}

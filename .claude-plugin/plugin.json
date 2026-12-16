@@ -1,7 +1,14 @@
 {
   "name": "sovereign",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Notice when using AI shifts from support to dependency. Logs a label (never the text) for each request, shows occasional gentle nudges in the areas you choose, and tracks time in AI apps on macOS. Everything stays on your computer.",
-  "author": { "name": "Aditya Sarna" },
-  "keywords": ["wellbeing", "ai-habits", "privacy", "cognitive-sovereignty"]
+  "author": {
+    "name": "Aditya Sarna"
+  },
+  "keywords": [
+    "wellbeing",
+    "ai-habits",
+    "privacy",
+    "cognitive-sovereignty"
+  ]
 }

@@ -1,0 +1,16 @@
+{
+  "description": "Reminds Claude to log a Sovereign label for each substantive request, so logging does not depend on the skill being loaded.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt-reminder.js\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

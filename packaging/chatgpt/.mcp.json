@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "sovereign": {
+      "command": "node",
+      "args": ["./servers/sovereign-mcp.js"],
+      "cwd": ".",
+      "env": { "SOVEREIGN_SOURCE": "chatgpt" }
+    }
+  }
+}
