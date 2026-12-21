@@ -4,7 +4,7 @@
       "command": "node",
       "args": ["./servers/sovereign-mcp.js"],
       "cwd": ".",
-      "env": { "SOVEREIGN_SOURCE": "chatgpt" }
+      "env": { "SOVEREIGN_SOURCE": "chatgpt", "SOVEREIGN_SYNC_SKILL": "1" }
     }
   }
 }

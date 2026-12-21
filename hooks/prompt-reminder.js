@@ -14,9 +14,11 @@ const SKIP = /^(hi|hey|hello|thanks|thank you|thx|ty|ok|okay|cool|great|nice|yes
 
 const REMINDER =
   "Sovereign: if this message is a substantive request (not a greeting, thanks, a short follow-up inside the same task, " +
-  "or a reply to a Sovereign nudge), classify it as lookup, learning, substitution, delegation or emotional and call " +
-  "sovereign_log once before answering, with own_attempt and tried_first. Send the label only, never the message text. " +
-  "If the result has a nudge, show it as one short line before the answer, following the Sovereign instructions; " +
+  "or a reply to a Sovereign nudge), classify it as lookup, learning, substitution, delegation or emotional, pick its task " +
+  "(coding, admin, research, work, study, creative, personal or other), and call sovereign_log once before answering, " +
+  "with own_attempt and tried_first. Send labels only, never the message text. If the result says setup_needed, add " +
+  "the one-line link to setup after your answer. " +
+  "If the result has a nudge, show it as one short line where the Sovereign instructions say; " +
   "if nudge is null, say nothing about Sovereign.";
 
 function paused() {

@@ -6,7 +6,7 @@
         "${CLAUDE_PLUGIN_ROOT}/servers/sovereign-mcp.js"
       ],
       "env": {
-        "SOVEREIGN_SOURCE": "claude"
+        "SOVEREIGN_SOURCE": "claude", "SOVEREIGN_SYNC_SKILL": "1"
       }
     }
   }

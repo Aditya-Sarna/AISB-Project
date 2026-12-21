@@ -7,7 +7,7 @@
       "command": "node",
       "args": ["${extensionPath}${/}servers${/}sovereign-mcp.js"],
       "cwd": "${extensionPath}",
-      "env": { "SOVEREIGN_SOURCE": "gemini" }
+      "env": { "SOVEREIGN_SOURCE": "gemini", "SOVEREIGN_SYNC_SKILL": "1" }
     }
   },
   "contextFileName": "GEMINI.md"

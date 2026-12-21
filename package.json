@@ -1,0 +1,16 @@
+{
+  "name": "sovereign",
+  "version": "1.2.0",
+  "private": true,
+  "description": "Notice when using AI shifts from support to dependency. Plugins for Claude, ChatGPT and Gemini CLI, a browser extension, and one report over all of them. Everything stays on your computer.",
+  "author": "Aditya Sarna",
+  "engines": { "node": ">=18" },
+  "bin": { "sovereign": "bin/sovereign.js" },
+  "scripts": {
+    "sync": "node scripts/version.js && node scripts/bundle-worker.js",
+    "build": "node scripts/build.js",
+    "check": "node scripts/version.js --check && node scripts/bundle-worker.js --check",
+    "test": "node scripts/test.js",
+    "test:browser": "node tests/browser.js", "test:flow": "node tests/flow.js"
+  }
+}
