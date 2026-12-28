@@ -1,18 +1,22 @@
 // Optional link to Sovereign on this computer, over Chrome's native messaging (a local process, not the network).
 // Sends labels only: toRecord() lists every field that can leave the browser.
+import { CATEGORIES } from "./activities.js";
 import { DAY } from "./common.js";
 import { settingsFrom } from "./profile.js";
+import { storedFields } from "./measures.js";
 export const HOST = "com.sovereign.bridge";
 const HISTORY = 60 * DAY;
 const BATCH = 200;
 
 export function toRecord(store, row, installId) {
   const base = { uid: `${installId}-${store[0]}${row.id}`, ts: row.ts };
-  if (store === "queries") return { ...base, type: "request", site: row.site, category: row.category, ownAttempt: !!row.hasDraft, firstResort: !!row.firstResort, ...(row.signals ? { signals: row.signals } : {}) };
+  if (store === "queries") return { ...base, type: "request", site: row.site, category: CATEGORIES.includes(row.category) ? row.category : null, ownAttempt: !!row.hasDraft, firstResort: !!row.firstResort, ...(row.signals ? { signals: row.signals } : {}) };
   if (store === "copies") return { ...base, type: "copy", site: row.site };
   return { ...base, type: "nudge", category: row.category ?? null };
 }
-const toResponse = (row, installId) => ({ uid: `${installId}-r${row.id}`, ts: row.respondedAt ?? row.ts, type: "nudge_response", nudge: `${installId}-n${row.id}`, response: row.response });
+// The AI's label arrives after the request was sent on, so it follows as a correction.
+export const toLabel = (row, installId) => ({ uid: `${installId}-l${row.id}`, ts: row.ts, type: "label", request: `${installId}-q${row.id}`, category: row.category });
+export const toResponse = (row, installId) => ({ uid: `${installId}-r${row.id}`, ts: row.respondedAt ?? row.ts, type: "nudge_response", nudge: `${installId}-n${row.id}`, response: row.response });
 
 export async function send(message) {
   const reply = await chrome.runtime.sendNativeMessage(HOST, message);
@@ -48,6 +52,17 @@ async function pass(db) {
     for (const n of (await db.since("nudges", since)).filter((r) => r.response && !r.responseSent && r.id <= sent.nudges)) {
       await send({ type: "records", records: [toResponse(n, link.installId)] });
       await db.update("nudges", n.id, { responseSent: true });
+    }
+    for (const q of (await db.since("queries", since)).filter((r) => r.labelledBy === "ai" && !r.labelSent && r.id <= sent.queries)) {
+      await send({ type: "records", records: [toLabel(q, link.installId)] });
+      await db.update("queries", q.id, { labelSent: true });
+    }
+    const changed = (await db.segments(since)).filter((r) => r.rev !== r.sentRev);
+    for (let i = 0; i < changed.length; i += BATCH) {
+      const batch = changed.slice(i, i + BATCH);
+      try { await send({ type: "segments", rows: batch.map((r) => ({ key: r.key, ...storedFields(r) })) }); }
+      catch (e) { if (e.message === "bad request") break; throw e; } // Sovereign on the computer is older than 1.4: keep them for later
+      for (const r of batch) await db.saveSegment(r.key, { sentRev: r.rev });
     }
     await db.saveBridge({ lastSync: Date.now(), error: null });
   } catch (e) {

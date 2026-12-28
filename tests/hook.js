@@ -1,15 +1,42 @@
-// The prompt hook adds the reminder to real requests only, and writes nothing.
+// The prompt hook adds the reminder to every message, stores none of its text, and checks that each one was logged.
 const { ROOT, check, tmp } = require("./helpers");
 const fs = require("fs"), path = require("path"), { spawnSync } = require("child_process");
 const dir = tmp();
+fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ settings: { promptText: false, researchMetrics: false } }));
 const run = (input) => spawnSync(process.execPath, [path.join(ROOT, "hooks", "prompt-reminder.js")], { input: typeof input === "string" ? input : JSON.stringify(input), env: { ...process.env, SOVEREIGN_DIR: dir }, encoding: "utf8" });
 const out = JSON.parse(run({ prompt: "write my cover letter" }).stdout).hookSpecificOutput;
 check("request gets the reminder", out.hookEventName === "UserPromptSubmit" && out.additionalContext.includes("sovereign_log"));
 check("prompt text isn't repeated", !out.additionalContext.includes("cover letter"));
 check("Gemini event name", JSON.parse(run({ prompt: "write my cover letter", hook_event_name: "BeforeAgent" }).stdout).hookSpecificOutput.hookEventName === "BeforeAgent");
-for (const p of ["thanks", "/clear everything now", "short"]) check(`skips "${p}"`, run({ prompt: p }).stdout === "");
+for (const p of ["thanks", "ok", "/my-skill do it"]) check(`"${p}" gets it too`, run({ prompt: p }).stdout.includes("sovereign_log"));
+for (const p of ["/clear", "/compact now", "<task-notification>x", "  "]) check(`skips "${p}"`, run({ prompt: p }).stdout === "");
 check("bad input is ignored", run("{").stdout === "" && run("{").status === 0);
-check("writes nothing", fs.readdirSync(dir).length === 0);
+check("keeps no text", fs.readdirSync(dir).sort().join() === "asked,state.json" && !/letter|thanks|skill/.test(fs.readdirSync(path.join(dir, "asked")).map((f) => fs.readFileSync(path.join(dir, "asked", f), "utf8")).join()));
+{ // every request ends up in the records
+  const d = tmp(), env = { ...process.env, SOVEREIGN_DIR: d, SOVEREIGN_FRONT_APP_CMD: "true" };
+  const hook = (input, app = "claude") => spawnSync(process.execPath, [path.join(ROOT, "hooks", "prompt-reminder.js"), app], { input: JSON.stringify(input), env, encoding: "utf8" }).stdout;
+  const ask = (session_id, app) => /ref "([0-9a-f]{8})"/.exec(JSON.parse(hook({ session_id, prompt: "yes" }, app)).hookSpecificOutput.additionalContext)[1];
+  const stop = (session_id, more, app) => JSON.parse(hook({ session_id, hook_event_name: "Stop", ...more }, app));
+  const log = (args) => JSON.parse(spawnSync(process.execPath, [path.join(ROOT, "servers", "sovereign-mcp.js")], { env, encoding: "utf8", input: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "sovereign_log", arguments: { category: "decide_plan", task: "work", ...args } } }) + "\n" }).stdout.trim().split("\n")[0]).result.structuredContent;
+  const recs = () => JSON.parse(spawnSync(process.execPath, ["-e", `console.log(JSON.stringify(require(${JSON.stringify(path.join(ROOT, "servers", "sovereign-metrics.js"))}).view(0).requests))`], { env, encoding: "utf8" }).stdout);
+  const a = ask("one"), other = ask("two");
+  check("logged: nothing more to do", log({ ref: a, follow_up: true }).reason === "follow_up" && JSON.stringify(stop("one")) === "{}");
+  check("the same message isn't logged twice", log({ ref: a }).reason === "already_logged" && recs().length === 1);
+  const again = stop("two");
+  check("forgotten, though another chat logged: asked once more", again.decision === "block" && again.reason.includes(other));
+  check("then logged", log({ ref: other, late: true }).reason === "logged_late" && JSON.stringify(stop("two", { stop_hook_active: true })) === "{}" && recs().length === 2);
+  const lost = ask("three"); stop("three");
+  check("still no label: recorded without one, and not asked in a loop", JSON.stringify(stop("three", { stop_hook_active: true })) === "{}" && recs().length === 3 && recs().find((r) => r.ref === lost).category === null);
+  ask("three");
+  check("when asking doesn't help, it isn't repeated each time", JSON.stringify(stop("three")) === "{}" && recs().length === 4);
+  log({ ref: lost });
+  check("a label that comes later replaces the empty one", recs().length === 4 && recs().find((r) => r.ref === lost).category === "decide_plan");
+  ask("four"); log({});
+  check("logged without its reference: fine", JSON.stringify(stop("four")) === "{}" && recs().length === 5);
+  ask("g", "gemini"); stop("g", { hook_event_name: "AfterAgent" }, "gemini");
+  check("other apps: recorded without a label", recs().filter((r) => r.source === "gemini" && r.category === null).length === 1);
+  fs.rmSync(d, { recursive: true, force: true });
+}
 fs.writeFileSync(path.join(dir, "state.json"), '{"settings":{"paused":true}}');
 check("silent while paused", run({ prompt: "write my cover letter" }).stdout === "");
 fs.rmSync(dir, { recursive: true, force: true });

@@ -4,11 +4,13 @@
 // listed in the host manifest start it. Every record is rebuilt from known fields, so nothing else can be stored.
 "use strict";
 const store = require("./sovereign-store");
-const { CATEGORIES, RESPONSES, SITE_NAMES, cleanSignals } = require("./sovereign-labels");
+const { categoryOf, RESPONSES, SITE_NAMES, cleanSignals } = require("./sovereign-labels");
 const { decode, encode } = require("./sovereign-profile");
+const segments = require("./sovereign-segments");
 const { report } = require("./sovereign-metrics");
 const MAX_MESSAGE = 1024 * 1024, MAX_RECORDS = 500;
-const UID = /^[a-z0-9]{8,32}-[qcnr]\d{1,12}$/, NUDGE_ID = /^[a-z0-9]{8,32}-n\d{1,12}$/;
+const REQUEST_ID = /^[a-z0-9]{8,32}-q\d{1,12}$/;
+const UID = /^[a-z0-9]{8,32}-[qcnrl]\d{1,12}$/, NUDGE_ID = /^[a-z0-9]{8,32}-n\d{1,12}$/;
 
 function toRecord(r, now) {
   if (!r || typeof r !== "object" || !UID.test(r.uid) || !Number.isFinite(r.ts)) return null;
@@ -16,11 +18,12 @@ function toRecord(r, now) {
   const base = { type: r.type, ts: Math.round(r.ts), uid: r.uid }, hasSite = Object.hasOwn(SITE_NAMES, r.site);
   switch (r.type) {
     case "request":
-      if (!hasSite || !CATEGORIES.includes(r.category)) return null;
+      if (!hasSite || (r.category !== null && !categoryOf(r.category))) return null; // null: its AI has given no label yet
       const signals = cleanSignals(r.signals);
-      return { ...(signals ? { signals } : {}), ...base, site: r.site, category: r.category, task: "other", ownAttempt: r.ownAttempt === true, triedFirst: false, firstResort: r.firstResort === true };
+      return { ...(signals ? { signals } : {}), ...base, site: r.site, category: categoryOf(r.category), task: "other", ownAttempt: r.ownAttempt === true, triedFirst: false, firstResort: r.firstResort === true };
     case "copy": return hasSite ? { ...base, site: r.site, app: "browser", count: 1 } : null;
-    case "nudge": return { ...base, id: r.uid, category: CATEGORIES.includes(r.category) ? r.category : null };
+    case "label": return REQUEST_ID.test(r.request) && categoryOf(r.category) ? { ...base, request: r.request, category: categoryOf(r.category) } : null; // a corrected label
+    case "nudge": return { ...base, id: r.uid, category: categoryOf(r.category) };
     case "nudge_response": return NUDGE_ID.test(r.nudge) && RESPONSES.includes(r.response) ? { ...base, id: r.nudge, response: r.response } : null;
     default: return null;
   }
@@ -30,6 +33,11 @@ function handle(m) {
   if (m?.type === "hello") return { ok: true, ...setup() };
   if (m?.type === "profile") { const p = decode(m.code); if (!p) return { ok: false, error: "bad setup code" }; store.applyProfile(p); return { ok: true, ...setup() }; }
   if (m?.type === "report") return { ok: true, report: report([7, 30, 60].includes(m.days) ? m.days : 7) };
+  if (m?.type === "segments" && Array.isArray(m.rows) && m.rows.length <= MAX_RECORDS) { // the extension's own switch turns these on; log() keeps known fields only
+    const now = Date.now(), rows = m.rows.filter((r) => r && typeof r === "object" && r.ts > now - (store.RETENTION_DAYS + 1) * store.DAY && r.ts < now + store.DAY);
+    segments.log("chrome", rows);
+    return { ok: true, added: rows.length };
+  }
   if (m?.type !== "records" || !Array.isArray(m.records) || m.records.length > MAX_RECORDS) return { ok: false, error: "bad request" };
   const now = Date.now(), valid = m.records.map((r) => toRecord(r, now)).filter(Boolean);
   const busy = {};

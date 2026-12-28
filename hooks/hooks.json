@@ -1,16 +1,30 @@
 {
-  "description": "Reminds Claude to log a Sovereign label for each substantive request, so logging does not depend on the skill being loaded.",
+  "description": "Reminds Claude to log a Sovereign label for every request, and checks after the reply that it was logged. Also measures prompts and replies (lengths, counts, times) if the user turns on research metrics, including cursor moves and pastes in the message box.",
   "hooks": {
     "UserPromptSubmit": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt-reminder.js\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt-reminder.js\" claude",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt-reminder.js\" claude",
             "timeout": 5
           }
         ]
       }
     ]
-  }
+  },
+  "modules": [
+    "./register.mjs"
+  ]
 }

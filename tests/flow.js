@@ -20,7 +20,7 @@ const site = (b, p) => b.open(ORIGIN + p, async (t) => { // the real site's file
   });
   await t.s("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
 });
-const ANSWERS = { role: ["student"], frequency: ["constantly"], uses: ["study", "coding"], handOver: ["admin"], keep: ["substitution", "lookup"], stuck: ["ai"], check: ["rarely"], style: ["reflect"], perDay: ["3"] };
+const ANSWERS = { role: ["student"], frequency: ["constantly"], uses: ["study", "coding"], handOver: ["admin"], keep: ["making", "finding"], stuck: ["ai"], check: ["rarely"], style: ["reflect"], perDay: ["3"] };
 const overflow = (t) => t.js(`document.documentElement.scrollWidth - innerWidth`);
 const mobile = (t, on) => t.s("Emulation.setDeviceMetricsOverride", { width: on ? 375 : 1200, height: 850, deviceScaleFactor: 1, mobile: false });
 
@@ -41,6 +41,12 @@ const mobile = (t, on) => t.s("Emulation.setDeviceMetricsOverride", { width: on 
   const code = await s.js(`document.getElementById("code")?.textContent`), P = require("../servers/sovereign-profile");
   check("the code holds the answers", JSON.stringify(P.decode(code)) === JSON.stringify(P.checkProfile({ ...Object.fromEntries(Object.entries(ANSWERS).map(([k, v]) => [k, ["uses", "handOver", "keep"].includes(k) ? v : v[0]])) })), code);
   await s.shot("setup-done.png", 1200, 850); await mobile(s, true); check("download page fits a phone", (await overflow(s)) <= 0, await overflow(s)); await mobile(s, false);
+  // stand-in for the clipboard, so a test never touches the real one
+  await s.js(`Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { window.copied = t; } } }); 0`);
+  await s.click("#copy-setup"); await sleep(100);
+  const line = await s.js("window.copied");
+  check("one click copies the setup line", line === `curl -fsSL ${ORIGIN}/install.sh | sh -s -- ${code}`, line);
+  await s.js(`const d = document.getElementById("by-download"); if (d) d.open = true; 0`);
   await s.click("#download-all");
   const zip = path.join(down, "Sovereign.zip");
   check("one click downloads everything", !!(await until(() => fs.existsSync(zip) && spawnSync("unzip", ["-tq", zip]).status === 0, "download", 20000)));
@@ -67,9 +73,27 @@ const mobile = (t, on) => t.s("Emulation.setDeviceMetricsOverride", { width: on 
   const app = (cfg) => { const p = spawn(cfg.command, cfg.args, { env: { HOME: home, PATH: "/usr/bin:/bin", ...cfg.env, SOVEREIGN_FRONT_APP_CMD: "true", SOVEREIGN_COPY_WATCH_CMD: "sleep 60", SOVEREIGN_COOLDOWN_MS: "0" } }); let buf = "", id = 0; const w = {}; p.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); w[m.id]?.(m.result); } }); const rpc = (method, params) => new Promise((r) => { w[++id] = r; p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); }); return { rpc, call: async (name, a) => (await rpc("tools/call", { name, arguments: a })).structuredContent, stop: () => p.kill() }; };
   const agy = app(ag), hi = await agy.rpc("initialize", {});
   check("apps are told who they're helping", /They are a student/.test(hi.instructions));
-  const first = await agy.call("sovereign_log", { category: "substitution", task: "study" });
+  const first = await agy.call("sovereign_log", { category: "write_create", task: "study" });
   check("no setup questions inside the apps", !first.setup_needed && first.counted);
-  check("handed-over tasks don't count", (await agy.call("sovereign_log", { category: "substitution", task: "admin" })).counted === false);
+  check("handed-over tasks don't count", (await agy.call("sovereign_log", { category: "write_create", task: "admin" })).counted === false);
+
+  // ---------- the pasted line, on a computer without Node ----------
+  const bare = path.join(work, "bare"), fake = path.join(work, "fake"), tgz = path.join(work, "node.tgz"), cmd = path.join(work, "Sovereign", "Install Sovereign.command");
+  fs.mkdirSync(path.join(bare, ".codex"), { recursive: true }); fs.mkdirSync(fake);
+  const plat = `${MAC ? "darwin" : "linux"}-${process.arch}`, inner = path.join(work, "pack", `node-v${/NODE_VERSION=(.+)/.exec(fs.readFileSync(cmd, "utf8"))[1]}-${plat}`);
+  fs.mkdirSync(path.join(inner, "bin"), { recursive: true }); fs.writeFileSync(path.join(inner, "LICENSE"), ""); fs.writeFileSync(path.join(inner, "bin", "node"), `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+  spawnSync("tar", ["-czf", tgz, "-C", path.dirname(inner), path.basename(inner)]);
+  // stands in for the network: the built site, and a small stand-in for the Node download
+  fs.writeFileSync(path.join(fake, "curl"), `#!/bin/sh\ncase "$2" in\n  ${ORIGIN}/*) f="${SITE}/\${2#${ORIGIN}/}" ;;\n  https://nodejs.org/*) f="${tgz}" ;;\n  *) exit 22 ;;\nesac\nif [ "$3" = "-o" ]; then cp "$f" "$4"; else cat "$f"; fi\n`, { mode: 0o755 });
+  const bareEnv = { HOME: bare, PATH: `${fake}:/usr/bin:/bin`, SOVEREIGN_CLAUDE_BIN: "", SOVEREIGN_APPS_DIR: path.join(work, "no-apps"), SOVEREIGN_NO_OPEN: "1" }, sh = (c, e) => spawnSync("/bin/sh", ["-c", c], { env: e, encoding: "utf8" });
+  const refused = sh(line, bareEnv);
+  check("a Node download that doesn't match is refused", refused.status === 1 && /damaged/.test(refused.stdout) && !fs.existsSync(path.join(bare, ".sovereign", "node", "bin", "node")), refused.stdout + refused.stderr);
+  const sum = require("crypto").createHash("sha256").update(fs.readFileSync(tgz)).digest("hex");
+  fs.writeFileSync(cmd, fs.readFileSync(cmd, "utf8").replace(/want=\w+/g, `want=${sum}`));
+  const added = sh(`"${cmd}"`, bareEnv);
+  check("Node is added when it's missing", added.status === 0 && /✓ ChatGPT desktop and Codex/.test(added.stdout) && fs.existsSync(path.join(bare, ".sovereign", "node", "bin", "node")), added.stdout + added.stderr);
+  const pasted = sh(line, { ...bareEnv, HOME: path.join(work, "bare2"), PATH: `${fake}:${path.dirname(process.execPath)}:/usr/bin:/bin` });
+  check("the pasted line sets up with the answers", pasted.status === 0 && /✓ Your answers are saved/.test(pasted.stdout) && !/delete this folder/.test(pasted.stdout), pasted.stdout + pasted.stderr);
 
   // ---------- browser ----------
   const ext = path.join(home, "Sovereign Browser Extension"), { id } = require("../packaging/extension-key.json");
@@ -82,7 +106,7 @@ const mobile = (t, on) => t.s("Emulation.setDeviceMetricsOverride", { width: on 
   const page = await b.open(`chrome-extension://${id}/onboarding.html`);
   check("extension already has the answers", await until(() => page.js(`!document.querySelector("#survey") && document.querySelector("#start").className === "primary"`), "answers"));
   await page.click("#start"); await sleep(600);
-  check("goals come from the survey", (await page.js(`[...document.querySelectorAll("input:checked")].filter((c) => c.dataset.key.startsWith("goal")).map((c) => c.dataset.key).sort().join()`)) === "goal-lookup,goal-substitution");
+  check("goals come from the survey", (await page.js(`[...document.querySelectorAll("input:checked")].filter((c) => c.dataset.key.startsWith("goal")).map((c) => c.dataset.key).sort().join()`)) === "goal-analyse_check,goal-code_computers,goal-find_learn,goal-write_create");
   let r = await site(b, "/report");
   await r.click("#report-ask");
   check("report explains itself when not connected", !!(await until(() => r.js(`document.getElementById("report-note").textContent.includes("Connect")`), "note")));
@@ -117,7 +141,7 @@ const mobile = (t, on) => t.s("Emulation.setDeviceMetricsOverride", { width: on 
   await again.js(`localStorage.setItem("sovereign-setup", ${JSON.stringify(next)})`); await again.s("Page.reload"); await sleep(900);
   await again.click("#extension-here button");
   check("new answers reach every app from the website", !!(await until(() => again.js(`document.getElementById("extension-note").textContent.includes("every connected app")`), "applied")) && skills.slice(0, 3).every((f) => /They are a developer/.test(read(...f))), await again.js(`document.getElementById("extension-note").textContent`));
-  check("and take effect at once", (await agy.call("sovereign_log", { category: "substitution", task: "study" })).reason === "nudges_off");
+  check("and take effect at once", (await agy.call("sovereign_log", { category: "write_create", task: "study" })).reason === "nudges_off");
   const evil = await chat(b); // any other site
   check("other websites can't ask for the report", (await evil.js(`typeof chrome === "undefined" || !chrome.runtime?.sendMessage`)));
   check("no errors, nothing fetched from elsewhere", [page, r, c, again].every((p) => !p.errors.length) && !outside.length, JSON.stringify([[page, r, c, again].map((p) => p.errors), outside]));

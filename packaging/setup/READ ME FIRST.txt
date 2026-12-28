@@ -6,8 +6,9 @@ Windows:  open "Install Sovereign.bat".
 Linux:    run  sh "Install Sovereign.command"
 
 It sets up the AI apps it finds: Claude (chat and Code), ChatGPT desktop and Codex, Gemini CLI and
-Antigravity. Then it shows the last step for your browser, which covers ChatGPT, Claude, Gemini,
+Antigravity, and Cursor. If you take part in the study, it asks for your code. Then it shows the last step for your browser, which covers ChatGPT, Claude, Gemini,
 Copilot, Le Chat and DeepSeek on the web.
 
-It needs Node.js 18 or later (https://nodejs.org). Your existing app settings are backed up first.
+It runs on Node.js. On a Mac or Linux the installer adds it if it's missing, for Sovereign only; on Windows,
+install it from https://nodejs.org first. Your existing app settings are backed up first.
 To undo it later:  node ~/.sovereign/app/bin/sovereign.js uninstall <app>

@@ -1,0 +1,7 @@
+{
+  "name": "sovereign",
+  "version": "VERSION",
+  "description": "Notice when using AI shifts from support to dependency. Logs what kind of work each request asks for.",
+  "author": { "name": "Aditya Sarna" },
+  "keywords": ["wellbeing", "ai-habits", "cognitive-sovereignty"]
+}

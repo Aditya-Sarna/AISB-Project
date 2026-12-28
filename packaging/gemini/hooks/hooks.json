@@ -7,7 +7,20 @@
           {
             "type": "command",
             "name": "sovereign-reminder",
-            "command": "node \"${extensionPath}${/}hooks${/}prompt-reminder.js\"",
+            "command": "node \"${extensionPath}${/}hooks${/}prompt-reminder.js\" gemini",
+            "timeout": 5000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "sovereign-metrics",
+            "command": "node \"${extensionPath}${/}hooks${/}prompt-reminder.js\" gemini",
             "timeout": 5000
           }
         ]

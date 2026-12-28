@@ -1,0 +1,56 @@
+// The extension in the pilot, in a real Chromium: built for a study server, joined on the page with a code, used on three sites.
+const { ROOT, check } = require("./helpers"), { study } = require("./study"), fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
+const { work, launch, sleep, until, chat, rows, type } = require("./chromium");
+(async () => {
+  const s = await study(), code = await s.signup("Ana", "ana@x.org"), copy = path.join(work, "src"), ext = path.join(work, "ext");
+  // Built in a copy, so that dist/ isn't left pointing at the test's server.
+  fs.cpSync(ROOT, copy, { recursive: true, filter: (f) => !/\/(dist|\.git|node_modules)$/.test(f) });
+  execFileSync(process.execPath, [path.join(copy, "scripts", "build.js"), "--no-zip"], { env: { ...process.env, PILOT_SERVER: s.url, PILOT_TEST: "1" } });
+  fs.cpSync(path.join(copy, "dist", "extension"), ext, { recursive: true });
+  const m = JSON.parse(fs.readFileSync(path.join(ext, "manifest.json")));
+  check("only the study's server may be contacted, and no extra permission is asked", m.content_security_policy.extension_pages.includes(`connect-src 'self' ${s.url}`) && m.permissions.join() === "alarms" && !m.host_permissions);
+  const id = [...require("crypto").createHash("sha256").update(ext).digest("hex").slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
+  let b = await launch(ext, id), page = await b.open(`chrome-extension://${b.id}/onboarding.html`);
+  await until(() => page.js(`!!document.querySelector("#study-code")`), "code field");
+  check("the page greets the participant and says whom to contact", await page.js(`/thanks for signing up/.test(document.getElementById("hello").textContent) && document.getElementById("hello").textContent.includes("contact us at ")`));
+  check("it opens with the animation and the name, once", await page.js(`(()=>{const o=document.querySelectorAll("#opening"),r=o[0]?.getBoundingClientRect();return o.length===1&&r.top===0&&r.height>=innerHeight&&o[0].querySelector(".mega").textContent==="SOVEREIGN"&&o[0].querySelector(".reel img").naturalWidth>0})()`));
+  check("the film covers the window, without the maker's mark", await page.js(`(()=>{const r=document.querySelector(".reel").getBoundingClientRect(),y=scrollY;return r.left<=0&&r.right>=innerWidth&&r.top+y<=0&&r.top+y+.87*r.height>=innerHeight-1&&r.top+y+.88*r.height>=innerHeight&&!document.querySelector("#opening button")})()`));
+  check("the three buttons are on one line", await page.js(`new Set([...document.querySelectorAll("#ai-setup button")].map((b)=>Math.round(b.getBoundingClientRect().top))).size===1&&document.querySelectorAll("#ai-setup button").length===3`));
+  await page.s("Page.bringToFront"); // the extension opens a tab of its own; the film doesn't play in a hidden tab
+  check("then it goes away and only the page is left", !!(await until(() => page.js(`!document.getElementById("opening")&&!document.querySelector("video")&&!document.getElementById("app").inert&&scrollY===0&&document.getElementById("app").getBoundingClientRect().top<4&&getComputedStyle(document.documentElement).overflowY!=="hidden"`), "gone", 15000)));
+  const enter = async (c) => { await page.js(`(()=>{const i=document.querySelector("#study-code");i.focus();i.value=""})()`); await page.s("Input.insertText", { text: c }); await page.click("#study-join"); };
+  await enter("SOV-2222-2222-2222");
+  check("a wrong code is explained", !!(await until(() => page.js(`document.querySelector("[role=alert]")?.innerText.includes("isn't right")`), "message")));
+  await enter(code);
+  check("the opening doesn't start again", (await page.js(`document.querySelectorAll("#opening").length`)) === 0);
+  check("joining works on the page", !!(await until(() => page.js(`document.querySelector("[data-key=study]")?.innerText.includes("P001")`), "joined")), await page.js(`document.body.innerText`));
+  await page.shot("study-welcome.png", 900, 1100);
+  await s.login();
+  const all = async () => (await s.page("/admin/export/messages.csv?p=P001")).text;
+  const REPLY = { chatgpt: ["https://chatgpt.com/", (t) => `<div data-message-author-role="assistant" data-message-id="new1"><p>${t}</p></div>`] };
+  const c = await chat(b, REPLY.chatgpt[0]);
+  await type(c, "plan my week, please"); await c.key("Enter", 13);
+  check("the exact prompt arrives", !!(await until(async () => (await all()).includes("plan my week, please"), "prompt on the server")));
+  await c.js(`(()=>{const d=document.createElement("div");d.innerHTML=${JSON.stringify(REPLY.chatgpt[1]("Sure. [sov:22]"))};document.querySelector("#prompt-textarea").before(d.firstChild)})()`);
+  check("then its label", !!(await until(async () => /,45,[^\n]*plan my week/.test(await all()), "label on the server")), await all());
+  await s.stop();
+  await type(c, "sent while the server is down"); await c.key("Enter", 13);
+  check("server down: the message is kept", !!(await until(async () => (await rows(page, "queries")).length === 2, "saved")) );
+  const again = await study({ DATA_DIR: s.dir, PORT: String(s.port) }); await again.login(); await sleep(500);
+  await type(c, "thanks"); await c.key("Enter", 13);
+  const text = async () => (await again.page("/admin/export/messages.csv?p=P001")).text;
+  check("server back: both arrive, everything once", !!(await until(async () => (await text()).includes("thanks"), "arrived")) && (await text()).trim().split("\n").length === 4 && (await text()).includes("server is down"), await text());
+  check("detailed metrics arrive", !!(await until(async () => (await again.page("/admin/export/metrics.csv?p=P001")).text.trim().split("\n").length === 4, "metrics")));
+  await b.close(); b = await launch(ext, id); page = await b.open(`chrome-extension://${b.id}/dashboard.html`); await until(() => page.js(`!!document.querySelector("[data-key=study]")`), "page drawn");
+  check("still in the study after a restart; the review shows it", await page.js(`document.querySelector("[data-key=study]")?.innerText.includes("P001")`));
+  check("the review doesn't claim that nothing is sent", await page.js(`!/stays in this browser|nothing is sent/i.test(document.body.innerText)`));
+  await again.page("/admin/p/P001/stop", {});
+  const c2 = await chat(b); await type(c2, "after being stopped"); await c2.key("Enter", 13); await sleep(1500);
+  check("stopped by the researchers: nothing more arrives", !(await text()).includes("after being stopped"));
+  await page.s("Page.reload"); await sleep(700);
+  check("and the page says so", !!(await until(() => page.js(`!!document.querySelector("#study-code") && !!document.querySelector("[role=alert]")?.innerText.includes("isn't in the study")`), "says so")), await page.js(`document.querySelector("[data-key=study]")?.innerText`));
+  check("no page errors", !page.errors.length && !c.errors.length, page.errors.concat(c.errors).join("\n"));
+  await b.close(); await again.stop(); fs.rmSync(s.dir, { recursive: true, force: true });
+  if (work.includes("sov-")) fs.rmSync(work, { recursive: true, force: true });
+  process.exit();
+})().catch((e) => { check("ran to the end", false, e.stack); process.exit(1); });

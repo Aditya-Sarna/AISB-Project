@@ -5,14 +5,24 @@ const { version } = require("../package.json"), D = path.join(ROOT, "dist");
 const b = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build.js"), "--no-zip"], { encoding: "utf8" });
 check("build", b.status === 0, b.stderr);
 const json = (...p) => JSON.parse(fs.readFileSync(path.join(D, ...p), "utf8"));
-for (const [app, manifest] of [["claude", ".claude-plugin/plugin.json"], ["chatgpt", ".codex-plugin/plugin.json"], ["gemini", "gemini-extension.json"]]) {
+for (const [app, manifest] of [["claude", ".claude-plugin/plugin.json"], ["chatgpt", ".codex-plugin/plugin.json"], ["gemini", "gemini-extension.json"], ["cursor", ".cursor-plugin/plugin.json"], ["antigravity", "plugin.json"]]) {
   const root = path.join(D, app, "sovereign"), dir = tmp();
   check(`${app}: version`, json(app, "sovereign", manifest).version === version);
-  const input = [{ id: 1, method: "initialize", params: {} }, { id: 2, method: "tools/call", params: { name: "sovereign_log", arguments: { category: "learning", task: "study" } } }].map((m) => JSON.stringify({ jsonrpc: "2.0", ...m })).join("\n") + "\n";
+  const input = [{ id: 1, method: "initialize", params: {} }, { id: 2, method: "tools/call", params: { name: "sovereign_log", arguments: { category: "interpreting_for_others", task: "study" } } }].map((m) => JSON.stringify({ jsonrpc: "2.0", ...m })).join("\n") + "\n";
   const r = spawnSync(process.execPath, [path.join(root, "servers", "sovereign-mcp.js")], { input, cwd: root, env: { ...process.env, SOVEREIGN_DIR: dir, SOVEREIGN_SOURCE: app }, encoding: "utf8" });
   const [i, l] = r.stdout.trim().split("\n").map((x) => JSON.parse(x).result);
   check(`${app}: starts and logs`, i.serverInfo.version === version && l.structuredContent.logged && fs.readdirSync(path.join(dir, "events"))[0].startsWith(app + "."), r.stderr);
-  check(`${app}: hook file present`, fs.existsSync(path.join(root, "hooks", "prompt-reminder.js")) && fs.existsSync(path.join(root, "hooks", "hooks.json")));
+  check(`${app}: hook file present`, fs.existsSync(path.join(root, "hooks", "prompt-reminder.js")) && (fs.existsSync(path.join(root, "hooks", "hooks.json")) || fs.existsSync(path.join(root, "hooks.json"))));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+{ // Claude's plugin directory
+  const root = path.join(D, "directory", "sovereign"), dir = tmp(), P = require("../servers/sovereign-profile"), skillFile = path.join(root, "skills", "sovereign-check", "SKILL.md"), before = fs.readFileSync(skillFile, "utf8");
+  const code = P.encode(P.checkProfile({ ...P.DEFAULTS, role: "student" })), cfg = json("directory", "sovereign", ".mcp.json").mcpServers.sovereign;
+  const ask = (...ms) => spawnSync(process.execPath, [path.join(root, "servers", "sovereign-mcp.js")], { input: ms.map((m, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, ...m })).join("\n") + "\n", env: { ...process.env, ...cfg.env, SOVEREIGN_DIR: dir }, encoding: "utf8" }).stdout.trim().split("\n").map((x) => JSON.parse(x).result);
+  const [list, set] = ask({ method: "tools/list" }, { method: "tools/call", params: { name: "sovereign_setup", arguments: { code } } });
+  check("directory: every tool has a title and hints", list.tools.every((t) => t.title && t.annotations.title && ["readOnlyHint", "destructiveHint"].every((h) => typeof t.annotations[h] === "boolean")));
+  check("directory: answers arrive without changing its own files", set.structuredContent.saved && /They are a student/.test(ask({ method: "initialize", params: {} })[0].instructions) && fs.readFileSync(skillFile, "utf8") === before);
+  check("directory: licence, icon and readme", ["LICENSE", "README.md", ".claude-plugin/icon.png"].every((f) => fs.existsSync(path.join(root, f))) && !/sovereign-profile:/.test(before));
   fs.rmSync(dir, { recursive: true, force: true });
 }
 const web = json("web", "bundle.json");

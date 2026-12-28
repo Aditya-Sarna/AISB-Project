@@ -4,12 +4,13 @@
 //     never interleave, and nothing is ever rewritten in place);
 //   - pruning only deletes whole monthly files, so it can't race an append;
 //   - settings (rarely written) live in state.json: changed under a lock, written atomically, with a backup.
-// Files are readable by the current user only. Only labels, counts and app names are stored, never message text.
+// Files are readable by the current user only. Only labels, counts and app names are stored, never message text
+// (except in prompts/, if the user turns that on: sovereign-prompts.js).
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const { GOALS, TASKS, STYLES } = require("./sovereign-labels");
+const { categoryOf, GOALS, DEFAULT_GOALS, upgradeGoals, TASKS, STYLES } = require("./sovereign-labels");
 const { checkProfile, toSettings, personalise } = require("./sovereign-profile");
 
 const DIR = process.env.SOVEREIGN_DIR || path.join(os.homedir(), ".sovereign");
@@ -18,6 +19,17 @@ const SETTINGS_FILE = path.join(DIR, "state.json");
 const BACKUP_FILE = path.join(DIR, "state.backup.json");
 const DAY = 24 * 3600 * 1000;
 const RETENTION_DAYS = 60;
+// pilot.json, next to this file: the pilot version records everything from the first start (its participants agreed to that
+// in writing). The build for Claude's public directory switches recordAll off.
+// SOVEREIGN_EDITION (the same JSON) replaces it in tests.
+const EDITION = { server: "", recordAll: false, nudges: true, ...(process.env.SOVEREIGN_EDITION ? JSON.parse(process.env.SOVEREIGN_EDITION) : readJson(path.join(__dirname, "pilot.json")).value ?? {}) };
+const RECORD_ALL = { researchMetrics: true, copiedText: true, promptText: true, trackCopies: true, trackActivity: true };
+// The pilot: everything is recorded, whatever was saved before, and there are no nudges. Pausing still works.
+function forEdition(s) {
+  if (EDITION.recordAll) Object.assign(s.settings, RECORD_ALL);
+  if (EDITION.nudges === false) s.settings.nudgesEnabled = false;
+  return s;
+}
 const SOURCE_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const FILE_RE = /^([a-z0-9][a-z0-9-]{0,31})\.(\d{4})-(\d{2})\.jsonl$/;
 
@@ -60,8 +72,8 @@ function defaultSettings() {
     version: 2,
     installedAt: Date.now(),
     settings: {
-      goals: ["substitution", "delegation"], nudgesEnabled: true, maxNudgesPerDay: 2, baselineDays: 7, paused: false,
-      excludedTasks: [], nudgeStyle: "gentle", setupDone: false, setupPostponedUntil: 0, trackCopies: true, trackActivity: true, profile: null,
+      goals: [...DEFAULT_GOALS], nudgesEnabled: true, maxNudgesPerDay: 2, baselineDays: 7, paused: false,
+      excludedTasks: [], nudgeStyle: "gentle", setupDone: false, setupPostponedUntil: 0, trackCopies: true, trackActivity: true, researchMetrics: false, copiedText: false, promptText: false, profile: null,
     },
     snoozed: [],
   };
@@ -77,7 +89,7 @@ function clean(raw) {
     version: 2,
     installedAt: installedAt > 0 && installedAt <= Date.now() + DAY ? installedAt : d.installedAt,
     settings: {
-      goals: list(r.goals, GOALS, s.goals),
+      goals: list(upgradeGoals(r.goals), GOALS, s.goals),
       nudgesEnabled: bool(r.nudgesEnabled, s.nudgesEnabled),
       maxNudgesPerDay: int(r.maxNudgesPerDay, 0, 5, s.maxNudgesPerDay),
       baselineDays: int(r.baselineDays, 0, 90, s.baselineDays),
@@ -88,9 +100,12 @@ function clean(raw) {
       setupPostponedUntil: Number(r.setupPostponedUntil) > 0 ? Number(r.setupPostponedUntil) : 0,
       trackCopies: bool(r.trackCopies, s.trackCopies),
       trackActivity: bool(r.trackActivity, s.trackActivity),
+      researchMetrics: bool(r.researchMetrics, s.researchMetrics),
+      copiedText: bool(r.copiedText, s.copiedText),
+      promptText: bool(r.promptText, s.promptText),
       profile: checkProfile(r.profile),
     },
-    snoozed: list(raw.snoozed, GOALS, []),
+    snoozed: list(upgradeGoals(raw.snoozed), GOALS, []),
   };
 }
 function readJson(file) {
@@ -101,12 +116,13 @@ function readJson(file) {
 }
 function readSettings() {
   const r = readJson(SETTINGS_FILE);
-  if (r.value) return clean(r.value);
+  if (r.value) return forEdition(clean(r.value));
   if (r.error && !r.missing) throw new Error(`Sovereign can't read ${SETTINGS_FILE}: ${r.error.code}`);
   // Damaged: keep the file for inspection and go back to the last good settings. Missing: first run.
   if (r.damaged) { try { fs.renameSync(SETTINGS_FILE, path.join(DIR, `state.damaged-${Date.now()}.json`)); } catch {} }
   const backup = r.damaged ? readJson(BACKUP_FILE).value : null;
   const s = backup ? clean(backup) : defaultSettings();
+  forEdition(s);
   writeSettings(s);
   return s;
 }
@@ -124,7 +140,7 @@ function updateSettings(fn) {
   const out = withLock(".settings.lock", 2000, () => {
     const s = readSettings();
     fn(s);
-    const c = clean(s);
+    const c = forEdition(clean(s));
     writeSettings(c);
     return c;
   }, busy);
@@ -181,8 +197,16 @@ function listFiles() {
   return out;
 }
 
+// A `label` record corrects the category of an earlier request. A category from before 3.1 becomes one of today's ten;
+// the files keep what was written. Changes the records in place.
+function resolve(records) {
+  for (const r of records) if (r.category) r.category = categoryOf(r.category) ?? r.category;
+  const labels = new Map(records.filter((r) => r.type === "label").map((r) => [`${r.source}:${r.request}`, r.category]));
+  if (labels.size) for (const r of records) if (r.type === "request" && r.uid) r.category = labels.get(`${r.source}:${r.uid}`) ?? r.category;
+  return records.sort((a, b) => a.ts - b.ts);
+}
 // Returns every record since `since` (ms), each with its `source`, sorted by time. A record with a `uid` (sent by
-// the browser, which may retry) is returned once. Damaged lines are skipped.
+// the browser, which may retry) is returned once. A `label` record corrects the category of an earlier request. Damaged lines are skipped.
 function readAll(since = Date.now() - RETENTION_DAYS * DAY, onlySource = null) {
   const out = [], seen = new Set();
   for (const f of listFiles()) {
@@ -199,7 +223,7 @@ function readAll(since = Date.now() - RETENTION_DAYS * DAY, onlySource = null) {
       out.push(r);
     }
   }
-  return out.sort((a, b) => a.ts - b.ts);
+  return resolve(out);
 }
 
 // Deletes monthly files that hold nothing newer than the retention window.
@@ -211,9 +235,13 @@ function prune() {
 // Erases all records and settings, including backups and damaged copies.
 function deleteAll() {
   fs.rmSync(EVENTS_DIR, { recursive: true, force: true });
+  for (const d of ["metrics", "prompts", "asked"]) fs.rmSync(path.join(DIR, d), { recursive: true, force: true });
+  // Still in the pilot: stay in it, but the files start again, so what was already sent has to be forgotten.
+  const pilot = readJson(path.join(DIR, "pilot.json")).value;
+  if (pilot) fs.writeFileSync(path.join(DIR, "pilot.json"), JSON.stringify({ ...pilot, files: {}, segments: {} }), { mode: 0o600 });
   let names = [];
   try { names = fs.readdirSync(DIR); } catch {}
-  for (const n of names) if (/^(state(\.|$)|activity\.json$|report\.html$)/.test(n)) { try { fs.unlinkSync(path.join(DIR, n)); } catch {} }
+  for (const n of names) if (/^(state(\.|$)|lexicon\.json$|activity\.json$|report\.html$)/.test(n)) { try { fs.unlinkSync(path.join(DIR, n)); } catch {} }
 }
 
 // ---------- migration from v0.1 (everything in state.json, Claude only) ----------
@@ -242,8 +270,8 @@ function migrate() {
 }
 
 module.exports = {
-  DIR, EVENTS_DIR, SETTINGS_FILE, DAY, RETENTION_DAYS,
+  DIR, EVENTS_DIR, SETTINGS_FILE, DAY, RETENTION_DAYS, EDITION,
   normaliseSource, ensureDir, securePermissions, withLock, readSettings, writeSettings, updateSettings,
   rememberSkills, writeProfile, applyProfile, readJson,
-  append, readAll, prune, deleteAll, migrate, dayKey,
+  append, readAll, resolve, prune, deleteAll, migrate, dayKey,
 };

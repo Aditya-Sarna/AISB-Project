@@ -4,11 +4,15 @@ const fs = require("fs"), path = require("path");
 const home = tmp(), dir = path.join(home, ".sovereign"), env = { HOME: home, USERPROFILE: home, APPDATA: path.join(home, "AppData"), SOVEREIGN_DIR: dir };
 const run = (...a) => cli(env, ...a), json = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
 const now = Date.now();
-bridge(dir, { type: "records", records: [{ uid: "abcdef0123456789-q1", ts: now, type: "request", site: "claude", category: "delegation" }] });
+bridge(dir, { type: "records", records: [{ uid: "abcdef0123456789-q1", ts: now, type: "request", site: "claude", category: "decide_plan" }] });
 const r = JSON.parse(run("report", "--json").stdout);
 check("report", r.total === 1 && r.score === 100 && r.daily.length === 7);
-check("a day's records are in the export", run("export").stdout.split("\n")[1].includes(",chrome,claude,request,delegation,other,"));
-check("json export", JSON.parse(run("export", "--format", "json").stdout).records.length === 1);
+{ // recorded before 3.1, when there were 38 categories
+  const f = fs.readdirSync(path.join(dir, "events")).find((n) => n.startsWith("chrome")); fs.appendFileSync(path.join(dir, "events", f), JSON.stringify({ type: "request", ts: now, uid: "abcdef0123456789-q9", site: "gemini", category: "teaching", task: "other" }) + "\n");
+  check("an older category is one of the ten now", run("export").stdout.includes(",gemini,request,explain_teach,other,"));
+}
+check("a day's records are in the export", run("export").stdout.split("\n")[1].includes(",chrome,claude,request,decide_plan,other,"));
+check("json export", JSON.parse(run("export", "--format", "json").stdout).records.length === 2);
 fs.appendFileSync(path.join(dir, "events", fs.readdirSync(path.join(dir, "events"))[0]), JSON.stringify({ type: "app_time", ts: now, app: '=HYPERLINK("x")', seconds: 60 }) + "\n" + JSON.stringify({ type: "app_time", ts: now, day: "2999-01-01", app: "<script>alert(1)</script>", seconds: 60 }) + "\n");
 check("spreadsheet formulas are defused", run("export").stdout.includes(`"'=HYPERLINK(""x"")"`));
 check("page report", run("open").status === 0 && !fs.readFileSync(path.join(dir, "report.html"), "utf8").includes("<script"));

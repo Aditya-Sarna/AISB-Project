@@ -1,5 +1,6 @@
 // Copy counting: a fake watcher (tail -f on a feed file) stands in for the macOS clipboard watcher.
 // Two servers share one data folder; only the tracker-lock owner may count, so nothing is counted twice.
+if (process.env.PILOT) delete process.env.SOVEREIGN_EDITION; else process.env.SOVEREIGN_EDITION = '{"server":"","recordAll":false,"nudges":true}'; // the public version, unless PILOT=1
 const { spawn } = require("child_process");
 const fs = require("fs"), path = require("path"), os = require("os");
 const SERVER = path.join(__dirname, "..", "servers", "sovereign-mcp.js");
@@ -37,7 +38,7 @@ const copies = async (s) => (await s.call("sovereign_usage", { period: "today" }
   await sleep(1600); // the first three are now past the window with no request after them
   copy("Claude");
   await sleep(300);
-  await gpt.call("sovereign_log", { category: "learning", task: "study" }); // a follow-up question
+  await gpt.call("sovereign_log", { category: "interpreting_for_others", task: "study" }); // a follow-up question
   await sleep(1600);
   c = await copies(gpt);
   check("no request within the window = without follow-up; a request after = followed up", c.total === 4 && c.without_follow_up === 3, `total ${c.total}, without ${c.without_follow_up}`);
@@ -50,10 +51,13 @@ const copies = async (s) => (await s.call("sovereign_usage", { period: "today" }
   await sleep(400);
   check("counting carries on after the owning app closes", (await copies(other)).total === 5);
 
-  let s = await other.call("sovereign_settings", { track_copies: false });
+  let s;
+  if (!process.env.PILOT) { // the pilot can only be paused
+  s = await other.call("sovereign_settings", { track_copies: false });
   check("can be turned off", s.copy_tracking === "off");
   copy("Claude"); await sleep(400);
   check("off: nothing recorded, usage says off", (await copies(other)) === "off");
+  }
   await other.call("sovereign_settings", { track_copies: true, paused: true });
   copy("Claude"); await sleep(400);
   await other.call("sovereign_settings", { paused: false });

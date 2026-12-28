@@ -8,7 +8,7 @@ export function pickLang(setting, browserLang = globalThis.navigator?.language) 
   return LANGS.includes(l) ? l : "en";
 }
 export function text(lang, key, ...args) {
-  return args.reduce((s, a, i) => s.replace(`$${i + 1}`, () => a), STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key);
+  return args.reduce((s, a, i) => s.replaceAll(`$${i + 1}`, () => a), STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key);
 }
 function fill(node, attrs, children) {
   for (const [k, v] of Object.entries(attrs)) {
@@ -29,8 +29,9 @@ export function render(root, ...nodes) {
   root.replaceChildren(...nodes.flat().filter((n) => n != null && n !== false));
   if (key) root.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
 }
-export function download(name, data) {
-  const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })), download: name });
+export const download = (name, data, type = "application/json") => save(name, new Blob([typeof data === "string" ? data : JSON.stringify(data, null, 2)], { type }));
+export function save(name, blob) {
+  const a = el("a", { href: URL.createObjectURL(blob), download: name });
   document.body.append(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "sovereign": { "command": "node", "args": ["${PLUGIN_ROOT}/servers/sovereign-mcp.js"], "env": { "SOVEREIGN_SOURCE": "antigravity" } }
+  }
+}

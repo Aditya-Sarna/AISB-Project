@@ -3,13 +3,20 @@ const { check, tmp, bridge } = require("./helpers");
 const fs = require("fs"), path = require("path");
 const dir = (process.env.SOVEREIGN_DIR = tmp()), now = Date.now(), I = "abcdef0123456789";
 const recs = [
-  { uid: `${I}-q1`, ts: now - 600000, type: "request", site: "chatgpt", category: "substitution", ownAttempt: true, firstResort: true, text: "SECRET", lang: "en" },
+  { uid: `${I}-q1`, ts: now - 600000, type: "request", site: "chatgpt", category: "write_create", ownAttempt: true, firstResort: true, text: "SECRET", lang: "en" },
   { uid: `${I}-c1`, ts: now - 580000, type: "copy", site: "chatgpt", text: "SECRET" },
   { uid: `${I}-c2`, ts: now - 400000, type: "copy", site: "chatgpt" },
-  { uid: `${I}-q2`, ts: now - 390000, type: "request", site: "chatgpt", category: "learning" },
-  { uid: `${I}-n1`, ts: now - 600000, type: "nudge", category: "substitution" },
+  { uid: `${I}-q2`, ts: now - 390000, type: "request", site: "chatgpt", category: "interpreting_for_others" },
+  { uid: `${I}-n1`, ts: now - 600000, type: "nudge", category: "write_create" },
   { uid: `${I}-r1`, ts: now - 590000, type: "nudge_response", nudge: `${I}-n1`, response: "accepted" },
 ];
+{ // a browser message is saved before its AI has labelled it; the label follows
+  const d2 = tmp(), uid = `${I}-q77`, q = { uid, ts: now, type: "request", site: "gemini", category: null };
+  bridge(d2, { type: "records", records: [q] }, { type: "records", records: [{ uid: `${I}-l77`, ts: now, type: "label", request: uid, category: "decide_plan" }] });
+  const read = require("child_process").execFileSync(process.execPath, ["-e", `console.log(require(${JSON.stringify(path.join(__dirname, "..", "servers", "sovereign-store.js"))}).readAll(0).find((r) => r.type === "request").category)`], { env: { ...process.env, SOVEREIGN_DIR: d2 }, encoding: "utf8" });
+  check("a label that comes later is used", read.trim() === "decide_plan", read);
+  fs.rmSync(d2, { recursive: true, force: true });
+}
 check("hello", bridge(dir, { type: "hello" })[0].ok);
 let [a, b] = bridge(dir, { type: "records", records: recs }, { type: "records", records: recs });
 check("saved, and a retry adds nothing", a.added === 6 && b.added === 0, JSON.stringify([a, b]));

@@ -3,7 +3,7 @@
 "use strict";
 const { spawnSync } = require("child_process"), path = require("path");
 const T = path.join(__dirname, "..", "tests");
-const suites = [["store.js"], ["server.js"], ["multi.js"], ["setup.js"], ["profile.mjs"], ["copies.js"], ["legacy.js", path.join(T, "fixtures", "v0.1-server.js")], ["hook.js"], ["extension.mjs"], ["bridge.js"], ["cli.js"], ["packages.js"]];
+const suites = [["store.js"], ["server.js"], ["multi.js"], ["setup.js"], ["profile.mjs"], ["copies.js"], ["legacy.js", path.join(T, "fixtures", "v0.1-server.js")], ["hook.js"], ["extension.mjs"], ["bridge.js"], ["cli.js"], ["packages.js"], ["metrics.js"], ["input.js"], ["prompts.js"], ["pdf.js"], ["chat.js"], ["parity.js"], ["balanced.js"], ["cursor.js"], ["pilot.js"], ["installs.js"], ["real-apps.js"], ["rough.js"], ["hosting.js"]];
 let failed = 0;
 for (const [file, ...args] of suites) {
   const r = spawnSync(process.execPath, [path.join(T, file), ...args], { encoding: "utf8", timeout: 120000 });

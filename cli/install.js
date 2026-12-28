@@ -14,11 +14,14 @@ const DESKTOP_CONFIG = path.join(appData, "Claude", "claude_desktop_config.json"
 const GEMINI = path.join(HOME, ".gemini");
 const AG = path.join(GEMINI, "config"), AG_MCP = path.join(AG, "mcp_config.json"), AG_RULE = path.join(AG, "rules", "sovereign.md"), AG_SKILL = path.join(AG, "skills", "sovereign-check");
 const CODEX_CONFIG = path.join(HOME, ".codex", "config.toml"), CODEX_RULES = path.join(HOME, ".codex", "AGENTS.md"), CODEX_SKILL = path.join(HOME, ".agents", "skills", "sovereign-check");
+const AG_PLUGIN = path.join(AG, "plugins", "sovereign");
+const CURSOR = path.join(HOME, ".cursor", "plugins", "local", "sovereign"), CURSOR_MCP = path.join(HOME, ".cursor", "mcp.json"), CURSOR_SKILL = path.join(HOME, ".cursor", "skills", "sovereign-check");
+const CODEX_HOOKS = path.join(HOME, ".codex", "hooks.json");
 const PACKAGES = path.join(APP, "packages");
 const EXTENSION = path.join(HOME, "Sovereign Browser Extension"); // not a hidden folder: people pick it by hand
 const EXTENSION_ID = "mkbbgbbiikdgdbpfhaiaoagolemceiln";
 // Used where an app has no hook: a short standing instruction to use the skill.
-const RULE = "Before answering a substantive request, call the Sovereign tool sovereign_log once with labels only (category, task, own_attempt, tried_first), never the message text. Follow the sovereign-check skill for the labels, for showing a nudge, and for weekly reviews. If the tool isn't available, carry on as normal.";
+const RULE = "Before answering any message, also a short follow-up, call the Sovereign tool sovereign_log once with labels only (category, task, own_attempt, tried_first, follow_up), never the message text. Follow the sovereign-check skill for the labels, for showing a nudge, and for weekly reviews. If the tool isn't available, carry on as normal.";
 const MARKET = path.join(HOME, ".agents", "plugins", "marketplace.json");
 const CODEX = path.join(HOME, ".codex", "plugins", "sovereign");
 const BROWSERS = MAC
@@ -120,6 +123,34 @@ function removeOldCodexPlugin() { // versions before 1.2 installed a plugin inst
   const m = readConfig(MARKET);
   if (Array.isArray(m.plugins) && m.plugins.some((p) => p.name === "sovereign")) { m.plugins = m.plugins.filter((p) => p.name !== "sovereign"); writeConfig(MARKET, m); }
 }
+// Puts a plugin folder in place, with the full path to Node in its server and hooks.
+function putPlugin(name, to, mcp) {
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.cpSync(path.join(PACKAGES, name, "sovereign"), to, { recursive: true });
+  const root = readConfig(path.join(to, mcp));
+  Object.assign(root.mcpServers.sovereign, { command: process.execPath, args: [path.join(to, "servers", "sovereign-mcp.js")] });
+  fs.writeFileSync(path.join(to, mcp), JSON.stringify(root, null, 2));
+  const hooks = [path.join(to, "hooks", "hooks.json"), path.join(to, "hooks.json")].find((f) => fs.existsSync(f)), c = readConfig(hooks);
+  const each = (v) => { if (Array.isArray(v)) v.forEach(each); else if (v && typeof v === "object") { if (typeof v.command === "string") v.command = hookCommand(path.join(to, "hooks", "prompt-reminder.js"), name); Object.values(v).forEach(each); } };
+  each(c);
+  fs.writeFileSync(hooks, JSON.stringify(c, null, 2));
+}
+const hookCommand = (file, app) => `"${process.execPath}" "${file}" ${app}`;
+function dropServer(file) { const c = readConfig(file); if (c.mcpServers?.sovereign) { delete c.mcpServers.sovereign; writeConfig(file, c); } }
+// Versions before 3.0 wrote into the apps' own settings instead of adding a plugin.
+function cleanCursor() { dropServer(CURSOR_MCP); fs.rmSync(CURSOR_SKILL, { recursive: true, force: true }); }
+function cleanAntigravity() { dropServer(AG_MCP); fs.rmSync(AG_RULE, { force: true }); fs.rmSync(AG_SKILL, { recursive: true, force: true }); }
+// Codex reads one hooks file. Ours are added to it and taken out again; other people's stay.
+function setCodexHooks(on) {
+  const c = readConfig(CODEX_HOOKS), before = JSON.stringify(c), ours = (g) => g?.hooks?.some((h) => /prompt-reminder\.js" chatgpt$/.test(h.command ?? ""));
+  c.hooks = c.hooks && typeof c.hooks === "object" ? c.hooks : {};
+  for (const event of ["UserPromptSubmit", "Stop"]) {
+    const rest = (Array.isArray(c.hooks[event]) ? c.hooks[event] : []).filter((g) => !ours(g));
+    if (on) rest.push({ hooks: [{ type: "command", command: hookCommand(path.join(APP, "packages", "claude", "sovereign", "hooks", "prompt-reminder.js"), "chatgpt"), timeout: 5 }] });
+    if (rest.length) c.hooks[event] = rest; else delete c.hooks[event];
+  }
+  if (JSON.stringify(c) !== before && (on || fs.existsSync(CODEX_HOOKS))) writeConfig(CODEX_HOOKS, c);
+}
 const server = (source) => ({ command: process.execPath, args: [path.join(APP, "servers", "sovereign-mcp.js")], env: { SOVEREIGN_SOURCE: source } });
 const hostFile = (dir) => path.join(appData, dir, "NativeMessagingHosts", `${HOST}.json`);
 
@@ -172,11 +203,13 @@ const targets = {
       writeText(CODEX_CONFIG, add(rest, "#", `[mcp_servers.sovereign]\ncommand = ${q(s.command)}\nargs = [${s.args.map((a) => q(a)).join(", ")}]\n\n[mcp_servers.sovereign.env]\nSOVEREIGN_SOURCE = "chatgpt"`));
       writeText(CODEX_RULES, add(cut(readText(CODEX_RULES), "<!--"), "<!--", RULE));
       putSkill(CODEX_SKILL);
+      setCodexHooks(true);
       removeOldCodexPlugin();
-      return "Added to ChatGPT desktop and Codex. Quit and reopen the app.";
+      return "Added to ChatGPT desktop and Codex. Quit and reopen the app, then allow Sovereign's two hooks: Settings > Hooks (or /hooks in the terminal). Without that, messages can be missed.";
     },
     uninstall() {
       for (const [f, mark] of [[CODEX_CONFIG, "#"], [CODEX_RULES, "<!--"]]) if (fs.existsSync(f)) { const old = readText(f), next = cut(old, mark); if (next !== old) writeText(f, next); }
+      setCodexHooks(false);
       fs.rmSync(CODEX_SKILL, { recursive: true, force: true });
       removeOldCodexPlugin();
       return "Removed from ChatGPT desktop and Codex.";
@@ -198,26 +231,29 @@ const targets = {
     found: () => !!which("gemini") || fs.existsSync(path.join(GEMINI, "settings.json")),
     status: () => (fs.existsSync(path.join(GEMINI, "extensions", "sovereign")) ? "installed" : "not installed"),
   },
+  cursor: { // a local plugin: hooks, server, skill
+    install() {
+      copyApp();
+      putPlugin("cursor", CURSOR, "mcp.json");
+      store.rememberSkills([path.join(CURSOR, "skills", "sovereign-check", "SKILL.md")]);
+      cleanCursor();
+      return "Added to Cursor. Quit and reopen it. If it asks, allow the Sovereign server.";
+    },
+    uninstall() { fs.rmSync(CURSOR, { recursive: true, force: true }); cleanCursor(); return "Removed from Cursor."; },
+    found: () => fs.existsSync(path.join(HOME, ".cursor")) || !!which("cursor") || appInstalled("Cursor"),
+    status: () => (fs.existsSync(CURSOR) ? "installed" : "not installed"),
+  },
   antigravity: { // the app, the editor and the command line share this folder
     install() {
       copyApp();
-      const c = readConfig(AG_MCP);
-      c.mcpServers = { ...c.mcpServers, sovereign: server("antigravity") };
-      writeConfig(AG_MCP, c);
-      fs.mkdirSync(path.dirname(AG_RULE), { recursive: true });
-      fs.writeFileSync(AG_RULE, `---\ntrigger: always_on\n---\n\n${RULE}\n`);
-      putSkill(AG_SKILL);
-      return "Added to Antigravity. Start a new conversation to use it.";
+      putPlugin("antigravity", AG_PLUGIN, "mcp_config.json");
+      store.rememberSkills([path.join(AG_PLUGIN, "skills", "sovereign-check", "SKILL.md")]);
+      cleanAntigravity();
+      return "Added to Antigravity. Quit and reopen it.";
     },
-    uninstall() {
-      const c = readConfig(AG_MCP);
-      if (c.mcpServers?.sovereign) { delete c.mcpServers.sovereign; writeConfig(AG_MCP, c); }
-      fs.rmSync(AG_RULE, { force: true });
-      fs.rmSync(AG_SKILL, { recursive: true, force: true });
-      return "Removed from Antigravity.";
-    },
+    uninstall() { fs.rmSync(AG_PLUGIN, { recursive: true, force: true }); cleanAntigravity(); return "Removed from Antigravity."; },
     found: () => fs.existsSync(path.join(GEMINI, "config")) || fs.existsSync(path.join(GEMINI, "antigravity")) || !!which("agy") || appInstalled("Antigravity"),
-    status: () => (readConfig(AG_MCP).mcpServers?.sovereign ? "installed" : "not installed"),
+    status: () => (fs.existsSync(AG_PLUGIN) ? "installed" : "not installed"),
   },
   browser: {
     found: () => Object.values(BROWSERS).some((dir) => fs.existsSync(path.join(appData, dir))),
@@ -273,5 +309,5 @@ function setup({ code, log = console.log }) {
   for (const r of results) log(`${!r.found ? "–" : r.ok ? "✓" : "✗"} ${LABELS[r.name]}: ${r.found ? r.text : "not found on this computer"}`);
   return results;
 }
-const LABELS = { "claude-desktop": "Claude desktop chat", "claude-code": "Claude Code", codex: "ChatGPT desktop and Codex", "gemini-cli": "Gemini CLI", antigravity: "Antigravity", browser: "Browser (ChatGPT, Claude, Gemini, Copilot, Le Chat, DeepSeek)" };
+const LABELS = { "claude-desktop": "Claude desktop chat", "claude-code": "Claude Code", codex: "ChatGPT desktop and Codex", cursor: "Cursor", "gemini-cli": "Gemini CLI", antigravity: "Antigravity", browser: "Browser (ChatGPT, Claude, Gemini, Copilot, Le Chat, DeepSeek)" };
 module.exports = { targets, setup, APP, EXTENSION, EXTENSION_ID };

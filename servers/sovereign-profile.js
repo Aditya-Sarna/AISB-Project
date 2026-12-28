@@ -3,7 +3,7 @@
 // "pick any" questions, the number is a set of bits). The code never holds free text. No Node features are used
 // here, because the website runs this file too.
 "use strict";
-const { TASKS, TASK_NAMES, GOALS, CATEGORY_NAMES } = require("./sovereign-labels");
+const { TASKS, TASK_NAMES, GOALS, CATEGORY_NAMES, KEEP_GROUPS, BEFORE_2 } = require("./sovereign-labels");
 const SETUP_URL = "https://sovereign-ai-habits.vercel.app/setup";
 const tasks = TASKS.filter((t) => t !== "other").map((t) => [t, TASK_NAMES[t]]);
 
@@ -12,20 +12,22 @@ const QUESTIONS = [
   { id: "frequency", ask: "How often do you use AI assistants?", options: [["rarely", "Less than once a week"], ["weekly", "A few times a week"], ["daily", "Most days"], ["constantly", "Many times a day"]] },
   { id: "uses", many: true, ask: "What do you mostly use AI for?", options: tasks },
   { id: "handOver", many: true, ask: "Which of these are you happy to leave to AI?", help: "These won't count toward your score, and you won't get nudges about them.", options: tasks },
-  { id: "keep", many: true, ask: "What do you want to keep doing yourself?", help: "Your score and nudges focus on these.", options: [["substitution", "Doing the work: writing, coding, solving"], ["delegation", "Making my own decisions"], ["lookup", "Finding things out"], ["emotional", "Talking to people when things are hard"]] },
+  { id: "keep", many: true, ask: "What do you want to keep doing yourself?", help: "Your score and nudges focus on these.", options: [["making", "Making things: writing, coding, analysing"], ["deciding", "Deciding, judging and planning"], ["finding", "Finding things out"], ["people", "Dealing with people: care, conflict, relationships"]] },
   { id: "stuck", ask: "When you get stuck, what do you do first?", options: [["try", "Keep trying on my own"], ["search", "Search or read about it"], ["person", "Ask someone"], ["ai", "Ask AI"]] },
   { id: "check", ask: "How often do you check what AI tells you before using it?", options: [["always", "Nearly always"], ["sometimes", "Sometimes"], ["rarely", "Rarely"]] },
   { id: "style", ask: "What kind of nudge would help you?", options: [["gentle", "A gentle suggestion before the answer"], ["challenge", "A challenge to try it myself first"], ["reflect", "A question to think about afterwards"], ["off", "No nudges, just the report"]] },
   { id: "perDay", ask: "How many nudges a day, at most?", when: (p) => p.style !== "off", options: [["1", "One"], ["2", "Two"], ["3", "Three"]] },
 ];
-const DEFAULTS = { role: "other", frequency: "daily", uses: [], handOver: [], keep: ["substitution", "delegation"], stuck: "try", check: "sometimes", style: "gentle", perDay: "2" };
+const DEFAULTS = { role: "other", frequency: "daily", uses: [], handOver: [], keep: ["making", "deciding"], stuck: "try", check: "sometimes", style: "gentle", perDay: "2" };
 
 // Returns a complete profile, or null if anything isn't one of the options.
 function checkProfile(p) {
   if (!p || typeof p !== "object") return null;
   const out = {};
   for (const q of QUESTIONS) {
-    const ids = q.options.map(([id]) => id), v = p[q.id];
+    const ids = q.options.map(([id]) => id);
+    let v = p[q.id];
+    if (q.id === "keep" && Array.isArray(v)) v = v.map((x) => (Object.hasOwn(BEFORE_2, x) ? BEFORE_2[x] : x)); // saved before 2.0
     if (q.many) { if (!Array.isArray(v) || v.some((x) => !ids.includes(x))) return null; out[q.id] = ids.filter((id) => v.includes(id)); }
     else { if (!ids.includes(v)) return null; out[q.id] = v; }
   }
@@ -49,7 +51,7 @@ function decode(code) {
 }
 // The settings a profile leads to. Tasks someone hands to AI are left out of the score and never nudged.
 const toSettings = (p) => ({
-  profile: p, goals: GOALS.filter((g) => p.keep.includes(g)), excludedTasks: p.handOver,
+  profile: p, goals: GOALS.filter((g) => p.keep.some((k) => KEEP_GROUPS[k].includes(g))), excludedTasks: p.handOver,
   nudgesEnabled: p.style !== "off", ...(p.style !== "off" ? { nudgeStyle: p.style, maxNudgesPerDay: Number(p.perDay) } : {}),
   setupDone: true, setupPostponedUntil: 0,
 });
@@ -57,12 +59,12 @@ const toSettings = (p) => ({
 // ---------- the part of the skill file written for each person ----------
 const START = "<!-- sovereign-profile:start -->", END = "<!-- sovereign-profile:end -->";
 const ROLE = {
-  student: ["a student", "“write my essay” or “solve this problem set” is `substitution`; “where does my proof go wrong?” is `learning`"],
-  professional: ["a working professional", "“write the report” is `substitution`; “what's weak in my draft report?” is `learning`; “should I take the new job?” is `delegation`"],
-  developer: ["a developer or engineer", "“build this feature” or “fix this bug” is `substitution`; “why does this deadlock?” is `learning`; “what's the flag for…” is `lookup`"],
-  researcher: ["a researcher or teacher", "“write the literature review” is `substitution`; “what's the gap in my argument?” is `learning`; “find the year of this study” is `lookup`"],
-  creative: ["a writer or creative", "“write the next chapter” is `substitution`; “does this scene drag?” about their own draft is `learning`"],
-  other: ["someone who chose “something else” for their role", "“write it for me” is `substitution`; “help me understand” is `learning`; “what should I do?” about their life is `delegation`"],
+  student: ["a student", "“write my essay on Rome” is `write_create`; “when did Rome fall?” is `find_learn`; “which topic should I pick?” is `decide_plan`"],
+  professional: ["a working professional", "“write an email to win this client” is `persuade_sell`; “is my report any good?” is `analyse_check`; “should I take the new job?” is `decide_plan`"],
+  developer: ["a developer or engineer", "“build this feature” or “fix this bug” is `code_computers`; “what's the flag for…” is `find_learn`; “which database should we use?” is `decide_plan`"],
+  researcher: ["a researcher or teacher", "“what does this data show?” is `analyse_check`; “plan a lesson on cells” is `explain_teach`; “find the year of this study” is `find_learn`"],
+  creative: ["a writer or creative", "“write the next chapter” is `write_create`; “does this scene drag?” is `analyse_check`"],
+  other: ["someone who chose “something else” for their role", "“write a poem” is `write_create`; “what should I do?” is `decide_plan`; “how much will it cost?” is `analyse_check`"],
 };
 const list = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const lower = (s) => s[0].toLowerCase() + s.slice(1);
@@ -72,7 +74,7 @@ function describe(p) {
   const [who, examples] = ROLE[p.role], t = (ids) => list(ids.map((id) => lower(TASK_NAMES[id])));
   return [
     `They are ${who} and use AI ${FREQUENCY[p.frequency]}${p.uses.length ? `, mostly for ${t(p.uses)}` : ""}.`,
-    p.keep.length ? `They want to keep doing these themselves: ${list(p.keep.map((g) => `\`${g}\``))}. Take most care to label these correctly.` : "They didn't choose anything to keep doing themselves, so no nudges are due.",
+    p.keep.length ? `They want to keep doing these themselves: ${list(p.keep.flatMap((k) => KEEP_GROUPS[k]).map((g) => `\`${g}\``))}. Take most care to label these correctly.` : "They didn't choose anything to keep doing themselves, so no nudges are due.",
     p.handOver.length ? `They are happy to hand over ${t(p.handOver)}. Set \`task\` to ${list(p.handOver.map((x) => `\`${x}\``))} when it fits, so these don't count.` : "They didn't choose any task to hand over, so every task counts.",
     p.style === "off" ? "They don't want nudges, only the report." : `Nudges: ${STYLE[p.style]}, at most ${p.perDay} a day. The server keeps the limit.`,
     p.stuck === "ai" ? "When stuck they usually ask AI first. If a nudge is due, add one small first step that fits this request." : p.stuck === "person" ? "When stuck they usually ask someone. If a nudge is due, asking that person counts as trying first." : p.stuck === "search" ? "When stuck they usually read up first. If they mention having done so, set `tried_first`." : "When stuck they usually keep trying first. If they mention having done so, set `tried_first`.",

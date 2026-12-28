@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [{ "command": "node \"${CURSOR_PLUGIN_ROOT}/hooks/prompt-reminder.js\" cursor", "timeout": 5 }],
+    "afterAgentResponse": [{ "command": "node \"${CURSOR_PLUGIN_ROOT}/hooks/prompt-reminder.js\" cursor", "timeout": 5 }],
+    "stop": [{ "command": "node \"${CURSOR_PLUGIN_ROOT}/hooks/prompt-reminder.js\" cursor", "timeout": 5, "loop_limit": 1 }]
+  }
+}

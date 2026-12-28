@@ -1,5 +1,6 @@
 // Setup flow across apps: setup_needed, postpone, validation, shared answers, task exclusions, nudge styles.
 const { spawn } = require("child_process");
+process.env.SOVEREIGN_EDITION = '{"server":"","recordAll":false,"nudges":true}'; // the public version
 const fs = require("fs"), path = require("path"), os = require("os");
 const SERVER = path.join(__dirname, "..", "servers", "sovereign-mcp.js");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sovsetup-"));
@@ -23,13 +24,13 @@ function server(source) {
   const tools = (await gpt.rpc("tools/list", {})).result.tools.map((t) => t.name);
   check("setup tool listed", tools.includes("sovereign_setup"), tools.join(","));
 
-  let r = await claude.call("sovereign_log", { category: "lookup", task: "research" });
+  let r = await claude.call("sovereign_log", { category: "find_learn", task: "research" });
   check("fresh install asks for setup", r.setup_needed === true);
   check("postpone", (await claude.call("sovereign_setup", { postpone: true })).postponed === true);
-  r = await gem.call("sovereign_log", { category: "lookup", task: "research" });
+  r = await gem.call("sovereign_log", { category: "find_learn", task: "research" });
   check("postponed: other apps don't ask either", !r.setup_needed);
   editState((s) => { s.settings.setupPostponedUntil = Date.now() - 1; });
-  check("asked again after the day passes", (await gem.call("sovereign_log", { category: "lookup", task: "research" })).setup_needed === true);
+  check("asked again after the day passes", (await gem.call("sovereign_log", { category: "find_learn", task: "research" })).setup_needed === true);
 
   check("rejects unknown style", !!(await gpt.call("sovereign_setup", { nudge_style: "loud", max_nudges_per_day: 2 })).ERROR);
   check("rejects free-text task", !!(await gpt.call("sovereign_setup", { excluded_tasks: ["my thesis on X"], nudge_style: "gentle", max_nudges_per_day: 2 })).ERROR);
@@ -37,13 +38,13 @@ function server(source) {
 
   const saved = await gpt.call("sovereign_setup", { excluded_tasks: ["coding", "admin"], nudge_style: "reflect", max_nudges_per_day: 3 });
   check("setup saved in ChatGPT", saved.saved && saved.nudges === "reflect, at most 3 a day", JSON.stringify(saved));
-  r = await claude.call("sovereign_log", { category: "lookup", task: "research" });
+  r = await claude.call("sovereign_log", { category: "find_learn", task: "research" });
   check("Claude sees setup done", !r.setup_needed);
 
   editState((s) => { s.installedAt -= 8 * 864e5; }); // past the baseline week
-  r = await claude.call("sovereign_log", { category: "substitution", task: "coding" });
+  r = await claude.call("sovereign_log", { category: "write_create", task: "coding" });
   check("excluded task: not counted, no nudge", r.counted === false && r.nudge === null && r.reason === "excluded_task", JSON.stringify(r));
-  r = await gem.call("sovereign_log", { category: "substitution", task: "study" });
+  r = await gem.call("sovereign_log", { category: "write_create", task: "study" });
   check("counted task gets the chosen style", r.counted && r.nudge?.style === "reflect" && r.nudge.show === "after_answer", r.nudge?.message);
 
   let u = await gpt.call("sovereign_usage", { period: "today" });
@@ -55,9 +56,9 @@ function server(source) {
   check("un-excluding re-scores past requests", u.requests === 6 && u.not_counted.requests === 0);
 
   await gem.call("sovereign_setup", { excluded_tasks: [], nudge_style: "off" });
-  r = await gem.call("sovereign_log", { category: "delegation", task: "personal" });
+  r = await gem.call("sovereign_log", { category: "decide_plan", task: "personal" });
   check("style off: no nudges", r.nudge === null && r.reason === "nudges_off");
-  r = await claude.call("sovereign_log", { category: "lookup" });
+  r = await claude.call("sovereign_log", { category: "find_learn" });
   check("missing task is stored as other", r.task === "Other");
 
   const all = fs.readdirSync(path.join(dir, "events")).map((f) => fs.readFileSync(path.join(dir, "events", f), "utf8")).join("") + fs.readFileSync(STATE, "utf8");

@@ -21,5 +21,6 @@ for (let n = 0; n < N; n++) {
 check("codes keep every answer", same === N, same);
 check("apps and extension read codes the same way", agree === N, JSON.stringify([agree, lost]));
 check("skill can be personalised again and again", stable === N, stable);
+check("answers saved before 2.0 still count", P.checkProfile({ ...P.DEFAULTS, keep: ["substitution", "lookup"] }).keep.join() === "making,finding");
 check("bad codes refused by both", ["", "SV1-", "SV1-9-9-9-9-9-9-9-9-9", "SV1-1-1-1", "SV2-1-1-1-1-1-1-1-1-1", "SV1-1-1-1-1-1-1-1-1-1; rm -rf ~", "<script>", null, 5].every((c) => !P.decode(c) && !settingsFrom(c)));
 check("the text has no leftover blanks", !/undefined|\bnull\b|NaN|\[object|\{\{/.test(P.profileText(P.checkProfile({ ...P.DEFAULTS, uses: [], handOver: [], keep: [] }))));

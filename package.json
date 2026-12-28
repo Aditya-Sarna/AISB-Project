@@ -1,8 +1,8 @@
 {
   "name": "sovereign",
-  "version": "1.2.0",
+  "version": "3.5.6",
   "private": true,
-  "description": "Notice when using AI shifts from support to dependency. Plugins for Claude, ChatGPT and Gemini CLI, a browser extension, and one report over all of them. Everything stays on your computer.",
+  "description": "Notice when using AI shifts from support to dependency. Plugins for Claude, ChatGPT, Cursor, Antigravity and Gemini CLI, a browser extension, and one report over all of them. Nothing is sent anywhere unless you take part in the pilot study.",
   "author": "Aditya Sarna",
   "engines": { "node": ">=18" },
   "bin": { "sovereign": "bin/sovereign.js" },
@@ -11,6 +11,6 @@
     "build": "node scripts/build.js",
     "check": "node scripts/version.js --check && node scripts/bundle-worker.js --check",
     "test": "node scripts/test.js",
-    "test:browser": "node tests/browser.js", "test:flow": "node tests/flow.js"
+    "test:browser": "node tests/browser.js && node tests/segments.js && node tests/claude-page.js && node tests/leaving.js && node tests/cards.js && node tests/copying.js chatgpt && node tests/copying.js claude && node tests/copying.js gemini && node tests/sites.js && node tests/replies.js chatgpt && node tests/replies.js claude && node tests/replies.js gemini && node tests/writing.js && node tests/lost.js chatgpt && node tests/lost.js claude && node tests/lost.js gemini && node tests/doubts-desktop.js && node tests/random-desktop.js && node tests/doubts.js chatgpt && node tests/doubts.js claude && node tests/doubts.js gemini && SEED=1 node tests/doubts.js chatgpt && SEED=2 node tests/doubts.js claude && SEED=3 node tests/doubts.js gemini && node tests/known.js chatgpt && node tests/known.js claude && node tests/known.js gemini && node tests/pilot-browser.js && node tests/smoke.js", "study": "node central/server.js", "test:flow": "node tests/flow.js"
   }
 }

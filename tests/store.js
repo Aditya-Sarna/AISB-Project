@@ -12,7 +12,8 @@ const store = require("../servers/sovereign-store"), F = store.SETTINGS_FILE;
   check("damaged file kept", fs.readdirSync(dir).some((f) => f.startsWith("state.damaged-")));
   fs.writeFileSync(F, JSON.stringify({ installedAt: "x", settings: { goals: ["nope", "lookup"], maxNudgesPerDay: 999, paused: "yes", nudgeStyle: 4 }, snoozed: "all" }));
   s = store.readSettings();
-  check("bad values replaced", s.settings.goals.join() === "lookup" && s.settings.maxNudgesPerDay === 2 && s.settings.paused === false && s.settings.nudgeStyle === "gentle" && s.snoozed.length === 0);
+  check("goals from before 2.0 are carried over", (() => { const g = require("../servers/sovereign-labels").upgradeGoals(["substitution", "emotional", "explain_teach"]); return g.includes("code_computers") && g.includes("messages_people") && g.includes("explain_teach") && !g.includes("substitution"); })());
+  check("bad values replaced", s.settings.goals.join() === "find_learn" && s.settings.maxNudgesPerDay === 2 && s.settings.paused === false && s.settings.nudgeStyle === "gentle" && s.snoozed.length === 0);
   if (process.platform !== "win32") {
     store.append("claude", { type: "copy", ts: Date.now(), app: "Claude", count: 1 });
     check("only this user can read the files", [dir, F, store.EVENTS_DIR, ...fs.readdirSync(store.EVENTS_DIR).map((f) => path.join(store.EVENTS_DIR, f))].every((p) => !(fs.statSync(p).mode & 0o077)));

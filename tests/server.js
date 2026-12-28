@@ -14,19 +14,30 @@ function start(cooldown) {
 const log = (s, category, task = "study") => s.call("sovereign_log", { category, task });
 (async () => {
   let s = start("0");
-  check("first week: no nudges", (await log(s, "substitution")).reason === "baseline_week");
+  check("first week: no nudges", (await log(s, "write_create")).reason === "baseline_week");
   edit((c) => { c.installedAt -= 8 * 864e5; });
-  check("only for chosen categories", (await log(s, "lookup")).reason === "not_a_goal_category");
-  const n = (await log(s, "substitution")).nudge;
+  check("only for chosen categories", (await log(s, "find_learn")).reason === "not_a_goal_category");
+  const n = (await log(s, "write_create")).nudge;
   check("nudge shown", !!n && n.message.includes("Claude"));
-  check("snooze", (await s.call("sovereign_nudge_response", { nudge_id: n.id, response: "snoozed_category" })).snoozed.length === 1 && (await log(s, "substitution")).reason === "category_snoozed");
-  check("second nudge, then the daily limit", (await log(s, "delegation")).reason === "shown" && (await log(s, "delegation")).reason === "daily_limit");
+  check("snooze", (await s.call("sovereign_nudge_response", { nudge_id: n.id, response: "snoozed_category" })).snoozed.length === 1 && (await log(s, "write_create")).reason === "category_snoozed");
+  check("second nudge, then the daily limit", (await log(s, "decide_plan")).reason === "shown" && (await log(s, "decide_plan")).reason === "daily_limit");
+  check("own attempt: nothing to nudge about", (await s.call("sovereign_log", { category: "decide_plan", task: "study", own_attempt: true })).reason === "worked_on_it_first");
+  { // every one of the ten, from the call to the export
+    const L = require("../servers/sovereign-labels"), d2 = tmp(), got = [];
+    const run = require("child_process").spawnSync(process.execPath, [path.join(ROOT, "servers", "sovereign-mcp.js")], { encoding: "utf8", env: { ...process.env, SOVEREIGN_DIR: d2, SOVEREIGN_FRONT_APP_CMD: "true" }, input: [...L.CATEGORIES.map((category) => ({ name: "sovereign_log", arguments: { category, task: "other" } })), { name: "sovereign_usage", arguments: {} }].map((params, id) => JSON.stringify({ jsonrpc: "2.0", id: id + 1, method: "tools/call", params })).join("\n") + "\n" });
+    for (const l of run.stdout.trim().split("\n")) got.push(JSON.parse(l).result.structuredContent);
+    check("all ten are logged", L.CATEGORIES.every((c, i) => got[i].logged && got[i].category_number === i + 41 && got[i].category === L.CATEGORY_NAMES[c]) && Object.values(got[10].requests_by_category).join("") === "1".repeat(10), run.stderr);
+    const csv = require("./helpers").cli({ SOVEREIGN_DIR: d2 }, "export").stdout;
+    check("the export has every number and name", L.CATEGORIES.every((c, i) => csv.includes(`,${c},other,`) && csv.split("\n").some((l) => l.includes(`,${i + 41},`) && l.includes(L.CATEGORY_NAMES[c]))));
+    fs.rmSync(d2, { recursive: true, force: true });
+  }
+  check("the old labels are refused", !!(await s.call("sovereign_log", { category: "substitution", task: "study" })).error);
   const before = fs.statSync(STATE).mtimeMs; await s.call("sovereign_settings");
   check("reading settings changes nothing", fs.statSync(STATE).mtimeMs === before);
   await s.call("sovereign_settings", { paused: true });
-  check("paused: nothing recorded", (await log(s, "lookup")).logged === false);
+  check("paused: nothing recorded", (await log(s, "find_learn")).logged === false);
   await s.call("sovereign_settings", { paused: false, nudges_enabled: false });
-  check("nudges off", (await log(s, "delegation")).reason === "nudges_off");
+  check("nudges off", (await log(s, "decide_plan")).reason === "nudges_off");
   const set = await s.call("sovereign_settings", { goals: ["SECRET"], max_nudges_per_day: 99, nudge_style: "loud" });
   check("bad settings ignored", set.goals.length === 0 && set.max_nudges_per_day === 2 && set.nudge_style === "gentle");
   check("bad calls refused", !!(await s.call("sovereign_log", { category: "SECRET" })).error && !!(await s.call("sovereign_nudge_response", { nudge_id: "constructor", response: "accepted" })).error && !!(await s.call("sovereign_nudge_response", { nudge_id: n.id, response: "SECRET" })).error);
@@ -38,7 +49,7 @@ const log = (s, category, task = "study") => s.call("sovereign_log", { category,
   await s.stop();
   s = start("7200000");
   edit((c) => { c.installedAt -= 8 * 864e5; });
-  check("2 hours between nudges", (await log(s, "delegation")).reason === "shown" && (await log(s, "delegation")).reason === "cooldown");
+  check("2 hours between nudges", (await log(s, "decide_plan")).reason === "shown" && (await log(s, "decide_plan")).reason === "cooldown");
   await s.stop();
   fs.rmSync(dir, { recursive: true, force: true });
 })();

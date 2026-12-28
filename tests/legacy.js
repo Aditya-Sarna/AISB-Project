@@ -1,5 +1,6 @@
 // A v0.1 server (an app not updated yet) running next to v0.3 on one data folder.
 // Usage: node tests/legacy.js <path to the v0.1 sovereign-mcp.js>
+if (process.env.PILOT) delete process.env.SOVEREIGN_EDITION; else process.env.SOVEREIGN_EDITION = '{"server":"","recordAll":false,"nudges":true}'; // the public version, unless PILOT=1
 const { spawn } = require("child_process");
 const fs = require("fs"), path = require("path"), os = require("os");
 const V03 = path.join(__dirname, "..", "servers", "sovereign-mcp.js");
@@ -27,7 +28,7 @@ function server(file, source) {
   check("0.3 sees 0.1's earlier requests", u.requests === 3, `requests ${u.requests}`);
 
   await old.call("sovereign_log", { category: "lookup" });       // 0.1 keeps writing into state.json
-  await desk.call("sovereign_log", { category: "learning", task: "study" });
+  await desk.call("sovereign_log", { category: "interpreting_for_others", task: "study" });
   await desk.call("sovereign_settings", { nudge_style: "challenge" }); // a 0.3 settings write
   await old.call("sovereign_log", { category: "delegation" });
   u = await desk.call("sovereign_usage", { period: "today" });

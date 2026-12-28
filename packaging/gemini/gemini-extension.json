@@ -1,7 +1,7 @@
 {
   "name": "sovereign",
   "version": "VERSION",
-  "description": "Notice when using AI shifts from support to dependency. Logs a label (never the text) for each request and shows occasional gentle nudges. Everything stays on your computer.",
+  "description": "Notice when using AI shifts from support to dependency. Logs a label for each request (in the pilot version also its text) and shows occasional gentle nudges. Nothing is sent anywhere unless you take part in the pilot study.",
   "mcpServers": {
     "sovereign": {
       "command": "node",

@@ -1,6 +1,7 @@
 // Runs three servers (Claude, ChatGPT, Gemini) on one data folder at once and checks:
 // no lost logs, per-app counts, shared nudge limits, one app-time tracker, takeover, and v0.1 migration.
 const { spawn } = require("child_process");
+process.env.SOVEREIGN_EDITION = '{"server":"","recordAll":false,"nudges":true}'; // the public version
 const fs = require("fs"), path = require("path"), os = require("os");
 const SERVER = path.join(__dirname, "..", "servers", "sovereign-mcp.js");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sovmulti-"));
@@ -35,20 +36,21 @@ function server(source) {
   check("migration emptied state.json", !st.events && !st.nudges && !st.appTime && st.installedAt === old);
 
   // 50 concurrent logs from each app (lookup: never nudges)
-  await Promise.all(apps.flatMap((a) => Array.from({ length: 50 }, () => a.call("sovereign_log", { category: "lookup" }))));
+  await Promise.all(apps.flatMap((a) => Array.from({ length: 50 }, () => a.call("sovereign_log", { category: "find_learn" }))));
   let u = await apps[1].call("sovereign_usage", { period: "today" });
+  check("labels from before 2.0 are counted, but not guessed at", u.without_a_label === 3 && u.mix_percent["Find out or learn"] === 100, JSON.stringify(u.mix_percent));
   check("no lost logs", u.requests === 153, `(got ${u.requests}, want 150 + 3 migrated)`);
   check("per-app counts", u.by_app.Claude?.requests === 53 && u.by_app.ChatGPT?.requests === 50 && u.by_app.Gemini?.requests === 50, JSON.stringify(u.by_app));
 
   // shared nudge limit: past the baseline, 2/day across all apps
-  const r = await Promise.all([apps[0], apps[1], apps[2], apps[0], apps[1]].map((a) => a.call("sovereign_log", { category: "substitution" })));
+  const r = await Promise.all([apps[0], apps[1], apps[2], apps[0], apps[1]].map((a) => a.call("sovereign_log", { category: "write_create" })));
   const shown = r.filter((x) => x.nudge).length;
   check("concurrent logs across apps show at most 2 nudges/day", shown === 2, `(shown ${shown})`);
-  const later = await apps[2].call("sovereign_log", { category: "delegation" });
+  const later = await apps[2].call("sovereign_log", { category: "decide_plan" });
   check("daily limit applies to an app that showed none", later.reason === "daily_limit", later.reason);
   const nud = r.find((x) => x.nudge).nudge;
   const resp = await apps[2].call("sovereign_nudge_response", { nudge_id: nud.id, response: "snoozed_category" });
-  check("nudge from one app answered in another", resp.recorded && resp.snoozed.includes("AI does the work"));
+  check("nudge from one app answered in another", resp.recorded && resp.snoozed.includes("Write or create"));
 
   // one tracker: run 1.5 s with Claude in front; three trackers would give ~4.5 s
   await sleep(1500);

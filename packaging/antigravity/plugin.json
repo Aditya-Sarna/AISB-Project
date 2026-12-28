@@ -1,0 +1,8 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "sovereign",
+  "displayName": "Sovereign",
+  "version": "VERSION",
+  "description": "Notice when using AI shifts from support to dependency. Logs what kind of work each request asks for.",
+  "author": "Aditya Sarna"
+}
