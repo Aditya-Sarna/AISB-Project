@@ -21,7 +21,7 @@ const { copied } = require("./sovereign-copied");
 const transcript = require("./sovereign-transcript");
 const { startOfDay, baselineEnd, view, compute } = require("./sovereign-metrics");
 
-const VERSION = "3.5.6"; // kept in step with package.json by scripts/version.js
+const VERSION = "3.5.7"; // kept in step with package.json by scripts/version.js
 const COOLDOWN_MS = Number(process.env.SOVEREIGN_COOLDOWN_MS || 2 * 3600 * 1000);
 const POLL_MS = Number(process.env.SOVEREIGN_POLL_MS || 15000);
 const IDLE_LIMIT_S = 120;

@@ -16,6 +16,10 @@ globalThis.SovereignSegments = ({ promptSel, answerSel, userSel, isBox, boxAt, t
   // a screen reader or a printer gets ("ChatGPT said:"), and the title bar of a text that can be edited in the reply.
   const NEVER = "svg, style, script, template, noscript, [hidden], .katex-mathml, mjx-assistive-mml"; // a formula stands in the page twice
   const PARTS = 'button, [role="button"], mat-icon', UNSEEN = "[data-conversation-role], .sr-only, .visually-hidden, .cdk-visually-hidden", EDITABLE = '[contenteditable="true"]';
+  // A code block: <pre>, or on ChatGPT's signed-in page (read from its own code, 28 Dec 2026) a box without any <pre> that
+  // holds the title bar and the code. One inside another counts once.
+  const CODE = "pre, [data-code-block]", NOT_CODE = `p, li, h1, h2, h3, h4, h5, h6, blockquote, table, ${EDITABLE}`;
+  const outermost = (p) => !p.parentElement.closest(CODE), codesIn = (n) => [...n.querySelectorAll(CODE)].filter(outermost);
   // Characters as a person counts them: an emoji or an accented letter is one. The same in lib/measures.js and segments.js.
   const CLUSTERS = globalThis.Intl?.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
   function chars(s) {
@@ -50,7 +54,7 @@ globalThis.SovereignSegments = ({ promptSel, answerSel, userSel, isBox, boxAt, t
       if (range && !range.intersectsNode(t)) continue;
       let d = t.data;
       if (range) d = d.slice(t === range.startContainer ? range.startOffset : 0, t === range.endContainer ? range.endOffset : d.length);
-      const pre = t.parentElement.closest('pre, [contenteditable="true"]');
+      const pre = t.parentElement.closest('pre, [data-code-block-source], [contenteditable="true"]');
       if (pre) { let x = t; while (x !== pre && !x.nextSibling) x = x.parentNode; if (x === pre && !(range && t === range.endContainer && range.endOffset < t.length)) d = d.replace(/\s+$/, ""); } // the last line break of a code block doesn't show
       else d = /^\s*\n\s*$/.test(d) ? "" : d.replace(/\s*\n\s*/g, " ");
       out += d;
@@ -63,11 +67,12 @@ globalThis.SovereignSegments = ({ promptSel, answerSel, userSel, isBox, boxAt, t
   const labels = new WeakMap(); // code block -> { key, found }: worked out again only when something in or right around it changed
   function labelOf(p, n) {
     const code = p.querySelector("code, .cm-content") ?? p, size = plain(code);
-    const block = [blockOf(p, n), p].find((b) => b !== code && plain(b) > size && plain(b) - size <= 20 && ![...b.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote, table, pre")].some((x) => x !== p && !code.contains(x)));
+    if (p.matches("[data-code-block]")) return code === p ? [] : [[p, code]]; // everything else in it is the bar, also a long file name
+    const block = [blockOf(p, n), p].find((b) => b !== code && plain(b) > size && plain(b) - size <= 20 && ![...b.querySelectorAll(`p, li, h1, h2, h3, h4, h5, h6, blockquote, table, ${CODE}`)].some((x) => x !== p && !code.contains(x)));
     return block ? [[block, code]] : [];
   }
   function labelsOf(n) {
-    return [...n.querySelectorAll("pre")].filter((p) => !p.parentElement.closest("pre")).flatMap((p) => {
+    return codesIn(n).flatMap((p) => {
       const own = p.textContent.length;
       let key = `${own} ${p.querySelectorAll("*").length}`;
       for (let x = p.parentElement; x && x !== n; x = x.parentElement) { if (x.childElementCount > 8) break; const l = x.textContent.length; if (l > own + 200) break; key += ` ${l} ${x.childElementCount}`; }
@@ -81,7 +86,7 @@ globalThis.SovereignSegments = ({ promptSel, answerSel, userSel, isBox, boxAt, t
   // ChatGPT can put a card beside its words, such as a clock with the time and the town (seen 28 Dec 2026). It isn't what
   // the AI wrote, and Copy leaves it out. The page's names for it aren't known, so it goes by its looks: a box with its own
   // surface and round corners around a drawing. Boxes with code, tables, lists or a text to edit are the reply's own.
-  const WORDS = "p, li, table, pre, blockquote, h1, h2, h3, h4, h5, h6, a, .katex, mjx-container", OWN = `pre, table, ul, ol, blockquote, ${EDITABLE}`;
+  const WORDS = "p, li, table, pre, blockquote, h1, h2, h3, h4, h5, h6, a, .katex, mjx-container", OWN = `${CODE}, table, ul, ol, blockquote, ${EDITABLE}`;
   function cardsOf(n, bars) {
     if (!chatgpt) return [];
     const found = new Set();
@@ -105,6 +110,20 @@ globalThis.SovereignSegments = ({ promptSel, answerSel, userSel, isBox, boxAt, t
   function blockOf(pre, answer) {
     for (let p = pre; p && p !== answer; p = p.parentElement) if (within(p, PARTS).some(isPart)) return plain(p) - plain(pre) < 40 ? p : pre;
     return pre;
+  }
+  // The code block a copy button belongs to. Its bar comes before the code, with nothing else of the reply in between; the
+  // button under a reply comes after it. That holds also when a site renames things or puts more words in the bar.
+  function codeAt(from, answer) {
+    const inside = from.closest(CODE);
+    if (inside || !answer) return inside;
+    const codes = codesIn(answer), near = codes.find((p) => blockOf(p, answer).contains(from));
+    if (near || !answer.contains(from)) return near ?? null;
+    const next = codes.find((p) => from.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!next) return null;
+    const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), own = from.closest(NOT_CODE);
+    if (own && answer.contains(own) && !own.contains(next)) return null; // a button in a sentence, or of a text that can be edited
+    const between = [...answer.querySelectorAll(NOT_CODE)].some((x) => after(from, x) && after(x, next) && !x.contains(next));
+    return between ? null : next;
   }
   // Files added through a picker that isn't part of the page show only as a preview with a remove button.
   function hasPreview() {
@@ -207,10 +226,10 @@ globalThis.SovereignSegments = ({ promptSel, answerSel, userSel, isBox, boxAt, t
     seg.soon ??= setTimeout(() => { if (seg) { seg.soon = null; look(); } }, 200);
   });
   function modality(n) {
-    const code = within(n, "pre").length > 0, kinds = new Set(code ? ["code"] : []);
+    const code = within(n, CODE).length > 0, kinds = new Set(code ? ["code"] : []);
     const whole = (x) => chars(visible(x, null, barsOf(x)).replace(tag, "").trim());
     let prose = whole(n);
-    for (const p of within(n, "pre")) if (!p.parentElement.closest("pre")) prose -= whole(blockOf(p, n));
+    for (const p of within(n, CODE)) if (outermost(p)) prose -= whole(blockOf(p, n));
     if (prose > 0) kinds.add("text");
     if (within(n, "img").some((i) => Math.max(i.naturalWidth, i.clientWidth) >= 128)) kinds.add("image");
     if (within(n, "video").length) kinds.add("video");
@@ -419,14 +438,14 @@ globalThis.SovereignSegments = ({ promptSel, answerSel, userSel, isBox, boxAt, t
         for (const n of this.selected(range)) {
           const l = lengthIn(n, range);
           length += l;
-          for (const p of n.querySelectorAll("pre")) if (range.intersectsNode(p) && !p.parentElement.closest("pre")) code += lengthIn(p, range);
+          for (const p of codesIn(n)) if (range.intersectsNode(p)) code += lengthIn(p, range);
           take(n, l, n.contains(range.startContainer) ? until(n, range.startContainer, range.startOffset) : null);
         }
         if (code > 0 && code >= length * 0.9) seg.code = true;
       } else {
         const near = inReply(from) ?? all().filter((n) => n.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1) ?? seg.node;
         const answer = near && ([...near.querySelectorAll(answerSel)].at(-1) ?? near); // a turn also holds a heading and buttons; its reply is inside
-        const pre = from.closest("pre") ?? [...(answer?.querySelectorAll("pre") ?? [])].find((p) => blockOf(p, answer).contains(from));
+        const pre = codeAt(from, answer);
         const own = !pre && [...(answer?.querySelectorAll(EDITABLE) ?? [])].find((x) => blockOf(x, answer).contains(from)); // the copy button of a text that can be edited in the reply
         const part = pre ? pre.querySelector("code") ?? pre : own || answer;
         if (part) take(answer, lengthOf(part), part === answer ? null : until(answer, part, 0));

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.5.7
+
+- Browser: copying a code block with its own button could be logged as a copy of the whole reply (`is_code_block_copy` false, `copy_rate` 1). ChatGPT's signed-in page can draw code blocks without the usual `<pre>`, and a bar that stood apart from its code, or held a long file name, wasn't linked to it. On that page such a reply is also logged as having code again (`output_modality`), and the title above the code no longer counts in its length. The button under the reply still counts as copying the reply. Rows from before can't be corrected.
+
 ## 3.5.6
 
 - Browser, ChatGPT: a name in a sentence that opens a card when clicked, such as "Narendra Modi", counts as part of the reply again. ChatGPT makes it a button, and buttons were left out: an 84-character reply was logged as 71 and 45 copied characters as 32. This also corrects the share copied and the reading rate. Copy buttons and source pills still don't count. Rows from before can't be corrected.

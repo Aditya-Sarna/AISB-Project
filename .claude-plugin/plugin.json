@@ -1,6 +1,6 @@
 {
   "name": "sovereign",
-  "version": "3.5.6",
+  "version": "3.5.7",
   "description": "Notice when using AI shifts from support to dependency. Logs a label for each request (in the pilot version also its text), shows occasional gentle nudges in the areas you choose, and tracks time in AI apps on macOS. Nothing is sent anywhere unless you take part in the pilot study.",
   "author": {
     "name": "Aditya Sarna"
