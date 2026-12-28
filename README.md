@@ -43,12 +43,6 @@ The zips are then in `dist/release/`.
 - **Browser:** use the export button on Sovereign's page.
 - **Desktop apps:** say "give pdf" or "give labels" in the chat. The files are saved in Downloads.
 
-## Limits
-
-- Typing, scrolling and app-switching in the desktop apps are measured on macOS only, and some values are estimates.
-- When an AI site changes its page, the extension may miss or miscount things until it's updated.
-- The labels have been checked against other AIs' labels, not against people's.
-
 ## Development
 
 There are no dependencies. Run `npm run sync` after changing the extension or the version.
